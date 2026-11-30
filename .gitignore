@@ -1,0 +1,25 @@
+# Build output
+target/
+dist/
+node_modules/
+coverage/
+*.log
+
+# IDE and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+database.local.properties
+application-local.properties
+application-local.yml
+application-local.yaml
+*.jks
+*.p12
+*.key
