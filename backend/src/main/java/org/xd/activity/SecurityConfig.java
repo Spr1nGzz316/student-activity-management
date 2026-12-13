@@ -1,0 +1,35 @@
+package org.xd.activity;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+public class SecurityConfig {
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    SecurityFilterChain security(HttpSecurity http) throws Exception {
+        // 登录、退出由 Spring Security 处理。前端自行切换页面，无需重定向。
+        http.authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/auth/csrf", "/api/auth/login", "/error").permitAll()
+                .anyRequest().hasRole("ADMIN"))
+            .requestCache(cache -> cache.disable())
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((req, res, ex) -> res.setStatus(401)))
+            .formLogin(login -> login
+                .loginProcessingUrl("/api/auth/login")
+                .successHandler((req, res, auth) -> res.setStatus(204))
+                .failureHandler((req, res, ex) -> res.setStatus(401)))
+            .logout(logout -> logout.logoutUrl("/api/auth/logout")
+                .deleteCookies("ACTIVITY_SESSION")
+                .logoutSuccessHandler((req, res, auth) -> res.setStatus(204)));
+        return http.build();
+    }
+}
