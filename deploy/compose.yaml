@@ -1,0 +1,75 @@
+name: activity
+x-logging: &logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_DATABASE: student_activity_management
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD: ${ROOT_PASSWORD:?}
+      MYSQL_USER: activity_app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+    command: ["--character-set-server=utf8mb4","--collation-server=utf8mb4_0900_ai_ci","--innodb-buffer-pool-size=256M","--max-connections=60"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./grants.sql:/docker-entrypoint-initdb.d/02-grants.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -uactivity_app student_activity_management -e 'SELECT id FROM administrator LIMIT 1' >/dev/null"]
+      interval: 10s
+      start_period: 70s
+      retries: 5
+      timeout: 5s
+    networks: [data]
+  api:
+    image: eclipse-temurin:17-jre-jammy
+    restart: unless-stopped
+    logging: *logs
+    depends_on:
+      db:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TZ: Asia/Shanghai
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_URL: "jdbc:mysql://db:3306/student_activity_management?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "8"
+      APP_INITIAL_PASSWORD: ${ADMIN_INITIAL:-}
+    volumes:
+      - ./activity.jar:/app/activity.jar:ro
+    entrypoint: ["java","-Xms128m","-Xmx640m","-Duser.timezone=Asia/Shanghai","-jar","/app/activity.jar"]
+    networks: [data,front]
+  web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    logging: *logs
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./dist:/usr/share/nginx/html:ro
+      - ./conf:/etc/nginx/conf.d:ro
+      - ./acme:/var/www/acme:ro
+      - ./tls:/etc/nginx/tls:ro
+    networks: [front]
+networks:
+  front:
+  data:
+    internal: true
+volumes:
+  mysql-data:
