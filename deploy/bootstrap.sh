@@ -5,6 +5,7 @@ ip="${1:?public IPv4 required}"
 [[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 mkdir -p conf acme/.well-known/acme-challenge tls
 chmod 700 tls
+install -d -m 700 -o 10001 -g 10001 uploads
 chmod 755 dist dist/assets
 chmod 644 dist/*.* dist/assets/* activity.jar schema.sql grants.sql
 if [[ ! -s .env ]]; then

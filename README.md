@@ -1,8 +1,8 @@
 # 高校学生活动管理系统
 
-目前支持管理员登录、查看当前账号、刷新后恢复会话和退出登录。[数据库脚本](database/schema.sql)已定义 8 张表。活动管理、宣传页、报名和签到功能待开发。
+管理员可以创建、查询、编辑、发布和删除活动。参与者通过宣传页查看时间、地点和附件，点击按钮或扫码即可报名。管理员可在现场投屏展示二维码，并通过报名名单核对参与情况。[数据库脚本](database/schema.sql) 定义了 8 张表，现场签到功能待开发。
 
-[本地运行](#本地运行) · [登录流程](#登录流程) · [本地验收](#本地验收) · [云端部署](#云端部署) · [更新与停用](#更新与停用)
+[本地运行](#本地运行) · [登录流程](#登录流程) · [活动与报名](#活动与报名) · [本地验收](#本地验收) · [云端部署](#云端部署) · [更新与停用](#更新与停用)
 
 ## 本地运行
 
@@ -48,16 +48,60 @@ npm run dev
 5. 登录成功或刷新页面后，前端调用 `GET /api/auth/me` 获取账号和显示名称。未登录时返回 `401`。
 6. 退出时，前端重新获取令牌并提交 `POST /api/auth/logout`。后端使会话失效并清除会话 Cookie。会话保存在后端内存中，重启后需要重新登录。
 
+## 活动与报名
+
+1. 登录后点击“创建活动”，填写基本信息、报名截止时间和人数上限。保存后为“未发布”。点击活动名称查看详情。可按名称关键词、类型、状态和活动开始日期组合查询，日期范围包含首尾两天，每页 8 条。
+2. 点击“发布”，确认宣传页失效时间，默认为活动结束时间。管理员可以从“分享”中切换下表中的两个入口。复制的链接、二维码、保存的分享图和投屏内容都会跟随当前选择。
+3. 参与者无需注册，填写姓名、手机号和学院即可报名。按北京时间判断活动状态。报名截止或满员后停止接受报名，宣传页在有效期内仍可查看。宣传页过期后，公开详情、附件和报名均不可用。
+4. 已发布活动可查看“报名名单”，按姓名、学院、完整手机号或尾号后四位查询。名单按报名时间倒序分页，展示姓名、学院、打码后的手机号和报名时间。手机号仅用于精确查找，不通过名单接口返回完整号码。
+5. 编辑已发布的活动会更新原链接，保留报名记录。人数上限不能调低到已报名人数以下。删除前会要求确认，删除后原链接立即失效。数据库使用软删除，保留历史记录和关联附件。
+
+| 分享方式 | 手机打开的页面 | 适用场合 |
+| --- | --- | --- |
+| 宣传页 | `/events/{code}` | 查看时间、地点、简介和附件，再点击“立即报名”或扫码报名 |
+| 直接报名 | `/events/{code}/register` | 已了解活动，直接填写报名信息 |
+
+“保存分享图”在浏览器内生成带活动信息和二维码的 PNG 图片。活动改期后原二维码仍有效，需要重新保存图片才能更新图上的时间和地点。跨设备扫码请使用已部署的 HTTPS 站点，本地链接里的 `127.0.0.1` 只指向当前设备。
+
+“投屏展示”打开独立的[展示页](frontend/src/ActivityDisplay.vue)。页面可见时每 8 秒刷新人数和状态，不展示报名人的个人信息。直接报名模式下，满员后隐藏二维码，增加名额后可恢复。服务端在每次提交时重新校验剩余名额。
+
+[管理页面](frontend/src/Workspace.vue) 和 [公开页面](frontend/src/PublicActivity.vue) 通过 [接口封装](frontend/src/activities.js) 发起请求。写操作都携带当前会话的 CSRF 令牌。
+
+| 用途 | 接口 |
+| --- | --- |
+| 列表、类型、详情 | `GET /api/activities`、`GET /api/activities/types`、`GET /api/activities/{id}` |
+| 创建、编辑、删除 | `POST /api/activities`、`PUT /api/activities/{id}`、`DELETE /api/activities/{id}` |
+| 发布 | `POST /api/activities/{id}/publish` |
+| 管理员查看名单 | `GET /api/activities/{id}/registrations?page=1` |
+| 管理员搜索名单 | `POST /api/activities/{id}/registrations/search`，请求体包含 `keyword` 和 `page`，手机号不放入 URL |
+| 查看公开详情、报名 | `GET /api/public/activities/{code}`、`POST /api/public/activities/{code}/registrations` |
+
+[ActivityService](backend/src/main/java/org/xd/activity/ActivityService.java) 在同一事务内锁定活动行，检查状态、重复报名和剩余名额。报名表的 `(activity_id, phone)` 唯一约束防止同一手机号重复报名。[列表查询](backend/src/main/resources/org/xd/activity/ActivityMapper.xml) 直接统计报名记录。
+
+每场活动最多 4 个附件，支持 PDF、JPG 和 PNG，单个不超过 5 MB。默认保存在后端工作目录的 `uploads/` 下，可用 `APP_UPLOAD_DIR` 指定目录。文件通过接口下载，不直接对外暴露存储目录。
+
 ## 本地验收
+
+从项目根目录运行后端单元测试和 MySQL 集成测试。集成测试需要已初始化的本地库和管理员，测试事务会回滚。
+
+```powershell
+cd backend
+.\mvnw.cmd "-Dtest=ActivityValidationTest,ActivityServiceIT" test
+cd ..
+```
 
 启动前后端后，在装有 Chrome 的电脑上从项目根目录运行以下命令。
 
 ```powershell
 cd frontend
 node test-login.mjs
+node test-activities.mjs
+cd ..
 ```
 
-[测试脚本](frontend/test-login.mjs) 优先读取环境变量 `ADMIN_TEST_PASSWORD`，否则读取本地配置中的 `app.initial-password`。测试覆盖匿名访问、缺少 CSRF 令牌、错误密码、成功登录、页面刷新、退出和旧会话失效，并检查手机宽度下的页面布局。截图保存在 Git 忽略的 `frontend/coverage/` 目录。构建项目时不会自动运行该脚本。
+[登录测试](frontend/test-login.mjs) 覆盖匿名访问、令牌、登录、刷新、退出和旧会话失效。[活动测试](frontend/test-activities.mjs) 创建独立测试活动，验证附件回滚、筛选、发布、两种分享图的二维码、手机布局、并发报名、名单访问权限、实时投屏、修改和删除。结束时会软删除本轮测试活动，历史记录仍保留。
+
+本地测试优先读取环境变量 `ADMIN_TEST_PASSWORD`，否则读取本地配置中的 `app.initial-password`。截图保存在 Git 忽略的 `frontend/coverage/` 目录。构建项目时不会自动运行浏览器测试。
 
 ## 云端部署
 
@@ -66,7 +110,7 @@ node test-login.mjs
 | 服务 | 作用 | 访问方式 |
 | --- | --- | --- |
 | `web` | Nginx 提供 Vue 静态页面、处理 HTTPS 并转发接口请求 | 对外开放 80 和 443 |
-| `api` | Spring Boot 处理登录和会话 | Nginx 访问 `api:8085` |
+| `api` | Spring Boot 处理会话、活动、附件和报名 | Nginx 访问 `api:8085` |
 | `db` | MySQL 8.4 保存业务数据 | 后端访问 `db:3306` |
 
 ### 准备部署文件
@@ -82,7 +126,7 @@ npm run build
 cd ..
 ```
 
-在服务器上创建 `/opt/activity/`。构建成功后按下表上传文件，保留 Shell 脚本的 LF 换行符。
+首次部署时在服务器上创建 `/opt/activity/`。构建成功后按下表上传文件，保留 Shell 脚本的 LF 换行符。
 
 | 开发电脑上的文件 | 服务器上的位置 |
 | --- | --- |
@@ -122,14 +166,18 @@ curl -I "https://$ip/"
 
 在浏览器中通过 HTTPS 访问服务器公网 IP。首次登录使用账号 `admin`，初始密码取自服务器 `.env` 中的 `ADMIN_INITIAL`。确认能进入管理工作台，刷新后仍保持登录，退出后再次刷新会回到登录页。请在非投屏环境下查看初始密码。
 
+已上线的站点可用手机从宣传页进入报名页，使用虚构信息试报，然后回管理页点击“查询”确认人数。自动复测时，需在当前终端用环境变量临时提供云端管理员密码 `ADMIN_TEST_PASSWORD`，在 `frontend` 下执行 `node test-activities.mjs --server https://192.0.2.10`，将示例地址换成自己的服务器。云端测试会真实写入数据，只在自己的验收环境运行。
+
 ## 更新与停用
 
-推送到 GitHub 后，服务器不会自动更新。仅前后端代码有变化时，按以下步骤发布新版本。
+GitHub 推送和云端发布相互独立。每完成一项可用功能，先在本地测试并重新构建有改动的部分，再发布并通过公网复测。首次部署并启用 HTTPS 后，可以从项目根目录运行 [发布脚本](deploy/publish.ps1)。将示例 IP 和密钥路径替换为自己的配置，先核对服务器主机指纹并存入 SSH 的已知主机列表。
 
-1. 在开发电脑重新构建，确认成功后将新的 JAR 和 `dist/` 上传到服务器临时目录。
-2. 在服务器的 `/opt/activity/` 中运行 `docker compose stop web api`，保留数据库运行。备份旧版 `activity.jar` 和 `dist/`，再用新版本替换，保持文件路径和读取权限不变。
-3. 运行 `docker compose up -d --no-deps --force-recreate api web`，再用 `docker compose ps` 检查服务并重新验收登录。
+```powershell
+.\deploy\publish.ps1 -Server 192.0.2.10 -IdentityFile "$HOME\.ssh\activity"
+```
 
-数据库保存在 `activity_mysql-data` 卷中。更新时保留该卷和原有 `.env`。变更表结构前应先备份数据库，再执行对应的迁移 SQL。已有数据库不会自动重跑 `schema.sql`。
+可选 `-InterfaceAlias WLAN` 指定出口网卡，`-PackageOnly` 只打包。脚本从已有的构建产物中选取 JAR、页面静态文件、Compose 配置和发布所需脚本与模板，通过 SSH 传输并校验摘要。[服务器脚本](deploy/publish.sh) 先备份旧版本到 `/opt/activity/backups/`，按需重建后端，验证接口后切换前端页面。切换过程出现错误时尝试恢复旧版本。后端重启后需要重新登录。
 
-如需停用整套服务并释放端口，在 `/opt/activity/` 中执行 `docker compose stop`，同时用 `systemctl disable --now activity-renew.timer` 停止本项目的证书续签检查。需要保留数据时，请勿执行 `docker compose down -v`。
+- 发布脚本不执行数据库迁移。已有数据库不会自动重跑 `schema.sql`。旧库若出现默认类型名称乱码，可在备份后核对并执行[修复脚本](database/migrations/001_fix_activity_type_encoding.sql)，它仅更新编号和原始字节均匹配的三条初始数据。
+- 代码备份不包含业务数据库和用户上传文件。保留 `activity_mysql-data` 卷、`/opt/activity/.env` 和 `/opt/activity/uploads/`，变更数据前另行备份。勿用 `docker compose down -v` 清理运行中的项目。
+- 若有其他站点共用 IP 证书，保留 `web`、80 端口、续签定时器和已有的证书重载钩子。临时暂停本项目的后端可在 `/opt/activity/` 执行 `docker compose stop api`。确认所有共用站点已迁走后，再考虑停用整套服务和证书续签。

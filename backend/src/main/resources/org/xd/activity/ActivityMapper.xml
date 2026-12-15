@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.xd.activity.ActivityMapper">
+    <!-- 列表与筛选共用判断规则，未发布优先，截止时刻起停止报名。 -->
+    <sql id="status">
+        CASE WHEN a.published_at IS NULL THEN 'UNPUBLISHED'
+             WHEN a.end_time &lt;= #{now} THEN 'ENDED'
+             WHEN a.registration_deadline &lt;= #{now} THEN 'CLOSED'
+             ELSE 'OPEN' END
+    </sql>
+
+    <sql id="columns">
+        a.id, a.type_id, t.name AS type_name, a.name, a.description,
+        a.start_time, a.end_time, a.location, a.registration_deadline, a.capacity,
+        a.live_url, a.public_code, a.published_at, a.page_expires_at,
+        (SELECT COUNT(*) FROM registration r WHERE r.activity_id=a.id) AS registered_count,
+        <include refid="status"/> AS status
+    </sql>
+
+    <sql id="filters">
+        WHERE a.deleted_at IS NULL
+        <if test="q.keyword != null and q.keyword != ''">
+            AND LOCATE(#{q.keyword}, a.name) > 0
+        </if>
+        <if test="q.typeId != null">AND a.type_id = #{q.typeId}</if>
+        <if test="q.status != null">AND (<include refid="status"/>) = #{q.status}</if>
+        <if test="q.from != null">AND a.start_time >= #{q.from}</if>
+        <if test="q.to != null">AND a.start_time &lt; DATE_ADD(#{q.to}, INTERVAL 1 DAY)</if>
+    </sql>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM activity a <include refid="filters"/>
+    </select>
+    <select id="search" resultType="org.xd.activity.Activity">
+        SELECT <include refid="columns"/>
+        FROM activity a JOIN activity_type t ON t.id=a.type_id
+        <include refid="filters"/>
+        ORDER BY a.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+    <select id="find" resultType="org.xd.activity.Activity">
+        SELECT <include refid="columns"/>
+        FROM activity a JOIN activity_type t ON t.id=a.type_id
+        WHERE a.id=#{id} AND a.deleted_at IS NULL
+    </select>
+
+    <sql id="participantFilters">
+        WHERE activity_id = #{id}
+        <if test="keyword != ''">
+            AND (LOCATE(#{keyword}, participant_name) > 0 OR LOCATE(#{keyword}, college) > 0
+                <if test="phone.length() == 4">OR RIGHT(phone, 4) = #{phone}</if>
+                <if test="phone.length() == 11">OR phone = #{phone}</if>
+            )
+        </if>
+    </sql>
+    <select id="countParticipants" resultType="long">
+        SELECT COUNT(*) FROM registration <include refid="participantFilters"/>
+    </select>
+    <select id="participants" resultType="org.xd.activity.Activity$Participant">
+        SELECT id, participant_name, CONCAT(LEFT(phone, 3), '****', RIGHT(phone, 4)) AS masked_phone,
+               college, registered_at
+        FROM registration <include refid="participantFilters"/>
+        ORDER BY registered_at DESC, id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+</mapper>

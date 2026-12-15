@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
+import Workspace from './Workspace.vue'
 import { currentAdmin, login, logout, UserMessage } from './auth.js'
 
 const admin = ref(null)
@@ -46,15 +47,25 @@ function refresh() {
   perform(async () => { admin.value = await currentAdmin() })
 }
 
+function expired() {
+  admin.value = null
+  error.value = '登录已过期，请重新登录'
+}
+
 onMounted(() => {
+  window.addEventListener('session-expired', expired)
   refresh()
   window.addEventListener('focus', refresh)
 })
-onUnmounted(() => window.removeEventListener('focus', refresh))
+onUnmounted(() => {
+  window.removeEventListener('focus', refresh)
+  window.removeEventListener('session-expired', expired)
+})
 </script>
 
 <template>
-  <main>
+  <Workspace v-if="admin" :admin="admin" :sign-out-error="error" :busy="busy" @logout="signOut" />
+  <main v-else class="login">
     <aside>
       <header>
         <svg viewBox="0 0 40 40" width="38" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
@@ -70,14 +81,6 @@ onUnmounted(() => window.removeEventListener('focus', refresh))
     </aside>
     <section>
       <div v-if="loading" role="status">正在检查登录状态…</div>
-      <div v-else-if="admin" class="panel">
-        <small>WORKSPACE</small>
-        <h2>管理工作台</h2>
-        <p>欢迎回来，{{ admin.displayName }}</p>
-        <div class="profile">当前账号 <strong>{{ admin.username }}</strong></div>
-        <button class="primary" :disabled="busy" @click="signOut">退出登录</button>
-        <p role="alert">{{ error }}</p>
-      </div>
       <form v-else class="panel" @submit.prevent="signIn">
         <small>ADMIN LOGIN</small>
         <h2>管理员登录</h2>

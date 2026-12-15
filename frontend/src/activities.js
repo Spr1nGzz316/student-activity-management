@@ -1,0 +1,74 @@
+import { UserMessage, csrfToken } from './auth.js'
+
+export const states = { UNPUBLISHED: '未发布', OPEN: '报名中', CLOSED: '已截止', ENDED: '已结束' }
+export const dateTime = value => value ? value.slice(0, 16).replace('T', ' ') : '—'
+export const period = a => dateTime(a.startTime) + ' – ' +
+  (a.startTime.slice(0, 10) === a.endTime.slice(0, 10) ? a.endTime.slice(11, 16) : dateTime(a.endTime))
+export const posterUrl = a => location.origin + '/events/' + a.publicCode
+export const signupUrl = a => posterUrl(a) + '/register'
+export const publicApi = code => '/api/public/activities/' + encodeURIComponent(code)
+export function registrationClosedReason(activity) {
+  if (activity.status === 'ENDED') return '活动已结束'
+  if (activity.status === 'CLOSED') return '报名已截止'
+  if (activity.registeredCount >= activity.capacity) return '报名人数已满'
+  return ''
+}
+export const describe = e => e instanceof UserMessage ? e.message : '网络连接异常，请稍后重试'
+
+async function request(url, method = 'GET', data) {
+  const headers = {}
+  if (method !== 'GET') headers['X-CSRF-TOKEN'] = await csrfToken()
+  let body = data
+  if (data && !(data instanceof FormData)) {
+    headers['Content-Type'] = 'application/json'
+    body = JSON.stringify(data)
+  }
+  const response = await fetch(url, { method, headers, body })
+  if (response.status === 401) {
+    window.dispatchEvent(new Event('session-expired'))
+    throw new UserMessage('登录已过期，请重新登录')
+  }
+  if (response.status === 403) throw new UserMessage('页面已过期，请重试')
+  if (response.status === 413) throw new UserMessage('附件过大，请选择 5 MB 以内的文件')
+  if (response.status === 429) throw new UserMessage('操作过于频繁，请稍后重试')
+  if (!response.ok) {
+    const reason = await response.json().catch(() => null)
+    const known = [400, 404, 409, 410].includes(response.status) && typeof reason?.message === 'string'
+    const err = new UserMessage(known ? reason.message : '暂时无法完成操作，请稍后重试')
+    err.status = response.status
+    throw err
+  }
+  if (response.status === 204 || response.headers.get('content-length') === '0') return
+  if (response.ok && !response.headers.get('content-type')?.includes('application/json')) return
+  return response.json()
+}
+
+const adminApi = '/api/activities'
+export const loadTypes = () => request(adminApi + '/types')
+export function listActivities(filters, page) {
+  const params = new URLSearchParams({ page })
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== '' && value != null) params.set(key, value)
+  }
+  return request(adminApi + '?' + params)
+}
+export function getRegistrations(id, keyword, page) {
+  const url = adminApi + '/' + id + '/registrations'
+  return keyword ? request(url + '/search', 'POST', { keyword, page }) : request(url + '?page=' + page)
+}
+
+export const getActivity = id => request(adminApi + '/' + id)
+export const removeActivity = id => request(adminApi + '/' + id, 'DELETE')
+export const publishActivity = (id, pageExpiresAt) =>
+  request(adminApi + '/' + id + '/publish', 'POST', { pageExpiresAt })
+export function saveActivity(id, form, files) {
+  let data = form
+  if (files.length) {
+    data = new FormData()
+    data.append('activity', new Blob([JSON.stringify(form)], { type: 'application/json' }))
+    files.forEach(file => data.append('attachments', file))
+  }
+  return request(id ? adminApi + '/' + id : adminApi, id ? 'PUT' : 'POST', data)
+}
+export const getPublicActivity = code => request(publicApi(code))
+export const register = (code, form) => request(publicApi(code) + '/registrations', 'POST', form)

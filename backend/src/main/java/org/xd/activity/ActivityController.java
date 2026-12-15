@@ -1,0 +1,93 @@
+package org.xd.activity;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.xd.activity.Activity.*;
+
+@RestController
+@RequestMapping("/api/activities")
+public class ActivityController {
+    private final ActivityService service;
+    private final ActivityFiles files;
+
+    public ActivityController(ActivityService service, ActivityFiles files) {
+        this.service = service;
+        this.files = files;
+    }
+
+    @GetMapping("/types")
+    public List<Type> types() {
+        return service.types();
+    }
+
+    @GetMapping
+    public Page list(@RequestParam(defaultValue = "") String keyword,
+                     @RequestParam(required = false) Long typeId,
+                     @RequestParam(required = false) Status status,
+                     @RequestParam(required = false) LocalDate from,
+                     @RequestParam(required = false) LocalDate to,
+                     @RequestParam(defaultValue = "1") int page) {
+        return service.search(new Search(keyword.strip(), typeId, status, from, to, page));
+    }
+
+    @GetMapping("/{id}")
+    public Detail detail(@PathVariable long id) {
+        return service.detail(id);
+    }
+
+    @GetMapping("/{id}/registrations")
+    public Roster registrations(@PathVariable long id, @RequestParam(defaultValue = "1") int page) {
+        return service.roster(id, "", page);
+    }
+
+    // 关键词可能是完整手机号，放在请求体中，避免写到 URL 和访问日志。
+    @PostMapping("/{id}/registrations/search")
+    public Roster searchRegistrations(@PathVariable long id, @RequestBody RosterQuery query) {
+        return service.roster(id, query.keyword(), query.page() == null ? 1 : query.page());
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public Detail create(Principal user, @RequestBody Form form) {
+        return service.create(user.getName(), form, List.of());
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public Detail createWithFiles(Principal user, @RequestPart Form activity,
+                                  @RequestPart List<MultipartFile> attachments) {
+        return service.create(user.getName(), activity, attachments);
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Detail edit(@PathVariable long id, @RequestBody Form form) {
+        return service.edit(id, form, List.of());
+    }
+
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Detail editWithFiles(@PathVariable long id, @RequestPart Form activity,
+                                @RequestPart List<MultipartFile> attachments) {
+        return service.edit(id, activity, attachments);
+    }
+
+    @PostMapping("/{id}/publish")
+    public Detail publish(@PathVariable long id, @RequestBody(required = false) Publication options) {
+        return service.publish(id, options);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable long id) {
+        service.delete(id);
+    }
+
+    @GetMapping("/{id}/attachments/{fileId}")
+    public ResponseEntity<FileSystemResource> download(@PathVariable long id, @PathVariable long fileId) {
+        return files.download(service.detail(id), fileId);
+    }
+}

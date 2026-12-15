@@ -43,6 +43,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       TZ: Asia/Shanghai
+      APP_UPLOAD_DIR: /app/uploads
       SERVER_ADDRESS: 0.0.0.0
       SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
       SERVER_FORWARD_HEADERS_STRATEGY: framework
@@ -52,6 +53,7 @@ services:
       APP_INITIAL_PASSWORD: ${ADMIN_INITIAL:-}
     volumes:
       - ./activity.jar:/app/activity.jar:ro
+      - ./uploads:/app/uploads
     entrypoint: ["java","-Xms128m","-Xmx640m","-Duser.timezone=Asia/Shanghai","-jar","/app/activity.jar"]
     networks: [data,front]
   web:
