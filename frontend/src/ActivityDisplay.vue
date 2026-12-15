@@ -38,7 +38,7 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
       <div><Icon name="logo" :size="33"/>高校学生活动管理系统</div>
       <button v-if="canExpand" @click="toggle"><Icon name="screen" :size="18"/>{{ fullscreen ? '退出全屏' : '全屏展示' }}</button>
     </header>
-    <section class="display-state" role="status" v-if="loading || failure">
+    <section class="display-state" role="status" v-if="loading || (failure && (!checkinId || !a || !retry))">
       <h1>{{ loading ? '正在获取活动信息…' : failure }}</h1>
       <button v-if="failure && retry" @click="load()">重新加载</button>
     </section>
@@ -53,7 +53,7 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
         </div>
         <p v-if="checkinId" class="places" aria-live="polite">
           已签到 <strong>{{ a.checkedInCount }}</strong> / {{ a.registeredCount }} 人
-          <span>{{ labels[a.state] }}</span>
+          <span>{{ failure ? '状态待确认' : labels[a.state] }}</span>
         </p>
         <p v-else-if="!stale" class="places" aria-live="polite">
           已报名 <strong>{{ a.registeredCount }}</strong> / {{ a.capacity }} 人
@@ -67,6 +67,10 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
             <QrcodeSvg :value="qrUrl" :size="620" :margin="4" level="M" aria-label="动态签到二维码"/>
             <h2>扫码签到</h2>
             <p>{{ seconds }} 秒后刷新 · 请使用报名手机号</p>
+          </template>
+          <template v-else-if="failure">
+            <h2 role="status">{{ failure }}</h2>
+            <button v-if="retry" @click="load()">重新加载</button>
           </template>
           <template v-else>
             <h2 aria-live="polite">{{ a.state === 'OPEN' ? '正在刷新二维码…' : a.state === 'SCHEDULED' ? '等待签到开始' : '签到' + labels[a.state] }}</h2>

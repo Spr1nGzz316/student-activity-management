@@ -13,7 +13,7 @@ const CheckinMap = import.meta.env.DEV ? defineAsyncComponent(() => import('./Ch
 const props = defineProps({ event: Object })
 const emit = defineEmits(['close'])
 const viewingRecords = ref(false)
-const { activity: data, loading, failure, retry, seconds, qrUrl, load, recheck, change } = useCheckin(props.event.id)
+const { activity: data, loading, failure, retry, seconds, qrUrl, load, change } = useCheckin(props.event.id)
 const hasDraft = ref(false)
 const confirming = ref(false)
 const locating = ref(false)
@@ -51,7 +51,7 @@ function cancel() {
   error.value = ''
 }
 function returnFromRecords() {
-  recheck()
+  load()
   viewingRecords.value = false
 }
 watch(data, (current, previous) => {
@@ -78,7 +78,7 @@ function choose({ latitude, longitude }, label) {
   source.value = label
 }
 async function save(stop = false) {
-  if (busy.value || locating.value || choosing.value) return
+  if (busy.value || locating.value || choosing.value || failure.value) return
   error.value = ''
   if (!stop) {
     const { opensAt, closesAt } = draft.value
@@ -108,11 +108,13 @@ async function save(stop = false) {
     <div class="sheet-body">
       <div class="title-line">
         <h3 class="subject">{{ data?.name || event.name }}</h3>
-        <span v-if="data" class="status" :class="data.state === 'SCHEDULED' ? 'UNPUBLISHED' : running ? 'OPEN' : 'ENDED'">{{ labels[data.state] }}</span>
+        <span v-if="data" class="status" :class="failure || data.state === 'SCHEDULED' ? 'UNPUBLISHED' : running ? 'OPEN' : 'ENDED'">
+          {{ failure ? '状态待确认' : labels[data.state] }}
+        </span>
       </div>
       <p class="muted">{{ period(data || event) }} · {{ data?.location || event.location }}</p>
       <p v-if="loading" class="muted" role="status">正在获取签到信息…</p>
-      <p v-if="failure" role="alert">{{ failure }} <button class="link" v-if="retry" @click="load">重新加载</button></p>
+      <p v-if="failure" role="alert">{{ failure }} <button class="link" v-if="retry" :disabled="busy" @click="load()">重新加载</button></p>
       <template v-if="data">
         <div class="attendance">
           <span>已签到 <b>{{ data.checkedInCount }}</b> / {{ data.registeredCount }} 人</span>
@@ -161,7 +163,7 @@ async function save(stop = false) {
             </div>
           </div>
           <div>
-            <h3>{{ data.state === 'OPEN' ? '现场扫码签到' : data.state === 'SCHEDULED' ? '等待签到开始' : '签到已结束' }}</h3>
+            <h3>{{ failure ? '签到状态待确认' : data.state === 'OPEN' ? '现场扫码签到' : data.state === 'SCHEDULED' ? '等待签到开始' : '签到已结束' }}</h3>
             <template v-if="data.setting">
               <p class="muted">开始：{{ dateTime(data.setting.opensAt) }}</p>
               <p class="muted">结束：{{ dateTime(data.setting.closesAt) }}</p>
@@ -169,7 +171,7 @@ async function save(stop = false) {
               <p class="muted">范围：现场中心 {{ data.setting.radiusMeters }} 米内</p>
             </template>
             <p class="muted" v-if="qrUrl">二维码将在 {{ seconds }} 秒后刷新，扫码后请在 2 分钟内提交。</p>
-            <a v-if="running" :href="display" class="btn solid" target="_blank" rel="noopener noreferrer"><Icon name="screen"/>投屏签到</a>
+            <a v-if="running && !failure" :href="display" class="btn solid" target="_blank" rel="noopener noreferrer"><Icon name="screen"/>投屏签到</a>
           </div>
         </div>
         <p v-if="confirming" class="hint" role="status">确认结束本场签到？现场二维码和未使用的凭证将立即失效，已有记录会保留。</p>
@@ -179,17 +181,17 @@ async function save(stop = false) {
     <div class="sheet-foot" v-if="canConfigure">
       <template v-if="hasDraft">
         <button class="btn outline" :disabled="busy || locating" @click="cancel">取消</button>
-        <button type="submit" form="checkin-form" class="btn solid" :disabled="busy || locating || choosing">
+        <button type="submit" form="checkin-form" class="btn solid" :disabled="busy || locating || choosing || !!failure">
           {{ busy ? '正在保存…' : running ? '保存修改' : '开启签到' }}
         </button>
       </template>
       <template v-else-if="confirming">
         <button class="btn outline" :disabled="busy" @click="confirming = false">取消</button>
-        <button class="btn danger" :disabled="busy" @click="save(true)">确认结束</button>
+        <button class="btn danger" :disabled="busy || !!failure" @click="save(true)">确认结束</button>
       </template>
       <template v-else>
         <button class="btn outline" v-if="running" @click="edit">修改设置</button>
-        <button class="btn danger" v-if="running" @click="confirming = true">结束签到</button>
+        <button class="btn danger" v-if="running" :disabled="!!failure" @click="confirming = true">结束签到</button>
         <button class="btn solid" v-else @click="edit">重新设置签到</button>
       </template>
     </div>
