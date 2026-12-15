@@ -41,14 +41,15 @@ public class ActivityController {
     }
 
     @GetMapping("/{id}/registrations")
-    public Roster registrations(@PathVariable long id, @RequestParam(defaultValue = "1") int page) {
-        return service.roster(id, "", page);
+    public Roster registrations(@PathVariable long id, @RequestParam(defaultValue = "1") int page,
+                                @RequestParam(required = false) Boolean checkedIn) {
+        return service.roster(id, "", page, checkedIn);
     }
 
     // 关键词可能是完整手机号，放在请求体中，避免写到 URL 和访问日志。
     @PostMapping("/{id}/registrations/search")
     public Roster searchRegistrations(@PathVariable long id, @RequestBody RosterQuery query) {
-        return service.roster(id, query.keyword(), query.page() == null ? 1 : query.page());
+        return service.roster(id, query.keyword(), query.page() == null ? 1 : query.page(), query.checkedIn());
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)

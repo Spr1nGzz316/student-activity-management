@@ -3,11 +3,13 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { QrcodeSvg } from 'qrcode.vue'
 import { dateTime, period, posterUrl, signupUrl } from './activities.js'
 import { usePublicActivity } from './usePublicActivity.js'
+import { labels, useCheckin } from './checkin.js'
 import Icon from './Icon.vue'
 
-const props = defineProps({ code: String, signup: Boolean })
-const { activity: a, loading, failure, retry, closedReason, stale, load } =
-  usePublicActivity(props.code, { title: '活动展示 · ', interval: 8000 })
+const props = defineProps({ code: String, signup: Boolean, checkinId: String })
+const { activity: a, loading, failure, retry, closedReason, stale, load, qrUrl, seconds } =
+  props.checkinId ? useCheckin(props.checkinId) : usePublicActivity(props.code, { title: '活动展示 · ', interval: 8000 })
+if (props.checkinId) document.title = '现场签到 · 高校学生活动管理系统'
 const target = computed(() => props.signup ? signupUrl(a.value) : posterUrl(a.value))
 // 标题末尾的短括号说明作为整体换行，避免单独留下一个字。
 const heading = computed(() => {
@@ -42,20 +44,36 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
     </section>
     <section class="stage" v-else>
       <div class="summary">
-        <p class="category">{{ a.typeName }}</p>
+        <p class="category">{{ checkinId ? '现场签到' : a.typeName }}</p>
         <h1 :class="{ long: a.name.length > 22 }">{{ heading.name }}<span>{{ heading.suffix }}</span></h1>
         <div class="facts-display">
-          <p><Icon name="calendar" :size="25"/>{{ period(a) }}</p>
+          <p v-if="!checkinId"><Icon name="calendar" :size="25"/>{{ period(a) }}</p>
+          <p v-else-if="a.setting"><Icon name="clock" :size="25"/>{{ dateTime(a.setting.opensAt) }} – {{ dateTime(a.setting.closesAt) }}</p>
           <p><Icon name="pin" :size="25"/>{{ a.location }}</p>
         </div>
-        <p v-if="!stale" class="places" aria-live="polite">
+        <p v-if="checkinId" class="places" aria-live="polite">
+          已签到 <strong>{{ a.checkedInCount }}</strong> / {{ a.registeredCount }} 人
+          <span>{{ labels[a.state] }}</span>
+        </p>
+        <p v-else-if="!stale" class="places" aria-live="polite">
           已报名 <strong>{{ a.registeredCount }}</strong> / {{ a.capacity }} 人
           <span v-if="!closedReason">剩余 {{ a.capacity - a.registeredCount }} 个名额</span>
           <span v-else-if="!signup">{{ closedReason }}</span>
         </p>
       </div>
       <div class="scan">
-        <template v-if="stale">
+        <template v-if="checkinId">
+          <template v-if="qrUrl">
+            <QrcodeSvg :value="qrUrl" :size="620" :margin="4" level="M" aria-label="动态签到二维码"/>
+            <h2>扫码签到</h2>
+            <p>{{ seconds }} 秒后刷新 · 请使用报名手机号</p>
+          </template>
+          <template v-else>
+            <h2 aria-live="polite">{{ a.state === 'OPEN' ? '正在刷新二维码…' : a.state === 'SCHEDULED' ? '等待签到开始' : '签到' + labels[a.state] }}</h2>
+            <p v-if="a.state === 'SCHEDULED'">开放后将自动展示签到二维码</p>
+          </template>
+        </template>
+        <template v-else-if="stale">
           <h2>活动信息暂时无法更新</h2>
           <button @click="load()">重新加载</button>
         </template>

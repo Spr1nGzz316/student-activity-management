@@ -31,9 +31,9 @@ public record Activity(
     public record Registration(String name, String phone, String college) {}
 
     // 报名表单与管理端名单使用不同的对象，名单中不返回完整手机号。
-    public record RosterQuery(String keyword, Integer page) {}
+    public record RosterQuery(String keyword, Integer page, Boolean checkedIn) {}
     public record Participant(long id, String name, String maskedPhone, String college,
-                              LocalDateTime registeredAt) {}
+                              LocalDateTime registeredAt, LocalDateTime checkedInAt) {}
     public record Roster(List<Participant> items, long total, int page, int pageSize,
-                         long registeredCount, int capacity) {}
+                         long registeredCount, int capacity, long checkedInCount) {}
 }

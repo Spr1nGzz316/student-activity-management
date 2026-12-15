@@ -22,7 +22,9 @@ public class SecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET,
                         "/api/public/activities/{code}", "/api/public/activities/{code}/attachments/{fileId}").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.POST,
-                        "/api/public/activities/{code}/registrations").permitAll()
+                        "/api/public/activities/{code}/registrations",
+                        "/api/public/activities/{code}/checkin/scan",
+                        "/api/public/activities/{code}/checkin").permitAll()
                 .anyRequest().hasRole("ADMIN"))
             .requestCache(cache -> cache.disable())
             .exceptionHandling(errors -> errors
