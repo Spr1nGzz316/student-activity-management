@@ -1,0 +1,6 @@
+/deploy/*.sh text eol=lf
+/deploy/*.template text eol=lf
+/deploy/*.sql text eol=lf
+/deploy/*.yaml text eol=lf
+/database/**/*.sql text eol=lf
+/backend/mvnw text eol=lf

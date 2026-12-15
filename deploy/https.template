@@ -1,4 +1,5 @@
 limit_req_zone $binary_remote_addr zone=signin:1m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=registration:1m rate=120r/m;
 server {
     listen 443 ssl default_server;
     server_name __IP__;
@@ -27,6 +28,15 @@ server {
     proxy_set_header X-Forwarded-Prefix "";
     location = /api/auth/login {
         limit_req zone=signin burst=6 nodelay;
+        limit_req_status 429;
+        proxy_pass http://$backend;
+    }
+    location /api/activities {
+        client_max_body_size 22m;
+        proxy_pass http://$backend;
+    }
+    location ~ ^/api/public/activities/[a-f0-9]+/registrations$ {
+        limit_req zone=registration burst=40 nodelay;
         limit_req_status 429;
         proxy_pass http://$backend;
     }

@@ -9,11 +9,16 @@ export async function currentAdmin() {
   return response.json()
 }
 
-// 登录后会更换会话，每次提交前从当前会话获取 CSRF 令牌。
-async function submit(action, fields = {}) {
+// 登录后会更换会话，每次写入前获取当前会话的令牌。
+export async function csrfToken() {
   const csrf = await fetch(base + 'csrf')
   if (!csrf.ok) throw new UserMessage('暂时无法连接登录服务')
   const { token } = await csrf.json()
+  return token
+}
+
+async function submit(action, fields = {}) {
+  const token = await csrfToken()
   const response = await fetch(base + action, {
     method: 'POST',
     headers: { 'X-CSRF-TOKEN': token },

@@ -1,4 +1,6 @@
 -- 在空的 student_activity_management 数据库中执行一次
+SET NAMES utf8mb4;
+
 CREATE TABLE administrator (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(50) NOT NULL UNIQUE,

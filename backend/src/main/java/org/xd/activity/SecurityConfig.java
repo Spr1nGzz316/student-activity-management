@@ -19,6 +19,10 @@ public class SecurityConfig {
         // 登录、退出由 Spring Security 处理。前端自行切换页面，无需重定向。
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/csrf", "/api/auth/login", "/error").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET,
+                        "/api/public/activities/{code}", "/api/public/activities/{code}/attachments/{fileId}").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.POST,
+                        "/api/public/activities/{code}/registrations").permitAll()
                 .anyRequest().hasRole("ADMIN"))
             .requestCache(cache -> cache.disable())
             .exceptionHandling(errors -> errors

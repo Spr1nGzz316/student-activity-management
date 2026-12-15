@@ -1,39 +1,41 @@
-* { box-sizing: border-box }
-body { font: 16px/1.6 "Microsoft YaHei",sans-serif; color:#172740 }
-main { display:grid; grid-template-columns: 49% 1fr; min-height:100svh }
-aside { position:relative; overflow:hidden; background:linear-gradient(155deg,#153b9c,#315fe3 55%,#699efe); color:white; min-height:660px }
-header,.hero { position:relative; z-index:1; margin-left:11% }
-header { display:flex; align-items:center; gap:12px; margin-top:46px; font-size:19px; font-weight:bold; letter-spacing:1px }
-.hero { margin-top:clamp(65px,12vh,180px) }
-small { font:700 12px Arial; letter-spacing:2.5px; color:#305cd1 }
-.hero small { color:#bcd8ff }
-h1 { font-size:clamp(36px,4vw,72px); line-height:1.36; margin:15px 0; letter-spacing:3px }
-aside img { position:absolute; bottom:0; width:100%; height:min(52%,39vw); object-fit:fill }
-section { display:grid; place-items:center; padding:32px }
-.panel { width:min(100%,390px) }
-h2 { font-size:32px; margin:9px 0 0 }
-p,footer { color:#64748b; font-size:14px; margin:4px 0 34px }
-label { display:block; font-size:14px; font-weight:bold; margin:21px 0 8px }
-input,.primary,.profile { width:100%; border-radius:10px; height:50px; font:inherit; padding:0 16px }
-input { border:1px solid #ccd5e1; color:inherit; background:#fafbfd }
-input:focus { outline:3px solid #e2eaff; border-color:#345edf }
-input::placeholder { color:#8997ac; font-size:14px }
-button { cursor:pointer; background:none; border:none; color:#65748a }
-button:disabled { cursor:wait; opacity:.65 }
-.field { position:relative }
-.field input { padding-right:50px }
-.field button { position:absolute; inset:0 0 0 auto; width:50px; display:grid; place-items:center }
-.primary { background:#2756d5; color:white; font-weight:bold; box-shadow:0 6px 14px #2452c826 }
-.primary:hover { background:#1845bf }
-.primary span { font-size:20px; margin-left:6px }
-[role=alert] { color:#bb293a; margin:6px 0; min-height:24px }
-footer { margin:26px 0 0; font-size:13px; text-align:center }
-.profile { background:#eff4ff; display:flex; justify-content:space-between; align-items:center; margin-bottom:28px }
+* { box-sizing:border-box }
+body { margin:0; font:16px/1.6 "Microsoft YaHei","PingFang SC",sans-serif; color:#172740 }
+button { font:inherit; cursor:pointer; background:none; border:none; color:inherit; padding:0 }
+button:disabled { cursor:not-allowed; opacity:.55 }
+button:focus-visible, a:focus-visible { outline:3px solid #95b4ff; outline-offset:3px }
+
+.login { display:grid; grid-template-columns: 49% 1fr; min-height:100svh }
+.login aside { position:relative; overflow:hidden; background:linear-gradient(155deg,#153b9c,#315fe3 55%,#699efe); color:white; min-height:660px }
+.login header, .login .hero { position:relative; z-index:1; margin-left:11% }
+.login header { display:flex; align-items:center; gap:12px; margin-top:46px; font-size:19px; font-weight:bold; letter-spacing:1px }
+.login .hero { margin-top:clamp(65px,12vh,180px) }
+.login small { font:700 12px Arial; letter-spacing:2.5px; color:#305cd1 }
+.login .hero small { color:#bcd8ff }
+.login h1 { font-size:clamp(36px,4vw,72px); line-height:1.36; margin:15px 0; letter-spacing:3px }
+.login aside img { position:absolute; bottom:0; width:100%; height:min(52%,39vw); object-fit:fill }
+.login section { display:grid; place-items:center; padding:32px }
+.login .panel { width:min(100%,390px) }
+.login h2 { font-size:32px; margin:9px 0 0 }
+.login p, .login footer { color:#64748b; font-size:14px; margin:4px 0 34px }
+.login label { display:block; font-size:14px; font-weight:bold; margin:21px 0 8px }
+.login input, .login .primary { width:100%; border-radius:10px; height:50px; font:inherit; padding:0 16px }
+.login input { border:1px solid #ccd5e1; color:inherit; background:#fafbfd }
+.login input:focus { outline:3px solid #e2eaff; border-color:#345edf }
+.login input::placeholder { color:#8997ac; font-size:14px }
+.login button { cursor:pointer; background:none; border:none; color:#65748a }
+.login .field { position:relative }
+.login .field input { padding-right:50px }
+.login .field button { position:absolute; inset:0 0 0 auto; width:50px; display:grid; place-items:center }
+.login .primary { background:#2756d5; color:white; font-weight:bold; box-shadow:0 6px 14px #2452c826 }
+.login .primary:hover { background:#1845bf }
+.login .primary span { font-size:20px; margin-left:6px }
+.login [role=alert] { color:#bb293a; margin:6px 0; min-height:24px }
+.login footer { margin:26px 0 0; font-size:13px; text-align:center }
 @media(max-width:760px) {
-  main { display:block }
-  aside { min-height:0; height:140px }
-  header { margin:26px 0 0 6%; font-size:17px }
-  .hero { display:none }
-  aside img { right:0; width:220px; height:120px; opacity:.65 }
-  section { padding:46px 26px }
+  .login { display:block }
+  .login aside { min-height:0; height:140px }
+  .login header { margin:26px 0 0 6%; font-size:17px }
+  .login .hero { display:none }
+  .login aside img { right:0; width:220px; height:120px; opacity:.65 }
+  .login section { padding:46px 26px }
 }
