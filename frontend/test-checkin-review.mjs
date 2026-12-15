@@ -1,4 +1,4 @@
-// 本机 Chrome 回归：两个独立窗口操作本轮创建的活动；不访问公网。
+// 本机 Chrome 回归：慢网用浏览器模拟，另外验证本轮创建的真实本机活动；不访问公网。
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -7,10 +7,8 @@ import { chromium } from 'playwright-core'
 
 const port = process.env.ACTIVITY_TEST_PORT || '5173'
 if (!/^\d{1,5}$/.test(port)) throw new Error('请指定本机前端端口')
-const base = 'http://127.0.0.1:' + port
-const password = process.env.ADMIN_TEST_PASSWORD ||
-  readFileSync('../backend/application-local.properties', 'utf8').match(/^app\.initial-password=(.+)$/m)?.[1]
-if (!password) throw new Error('请设置 ADMIN_TEST_PASSWORD')
+const mockOnly = process.env.ACTIVITY_REVIEW_MOCK_ONLY === '1'
+let base = 'http://127.0.0.1:' + port, vite
 const browser = await chromium.launch({ channel: 'chrome' })
 const btn = (page, name) => page.getByRole('button', { name, exact: true })
 const field = (page, name) => page.locator('[name="' + name + '"]')
@@ -31,6 +29,9 @@ async function verify(label, action) {
   const pages = [admin]
   let item
   try {
+    const password = process.env.ADMIN_TEST_PASSWORD ||
+      readFileSync('../backend/application-local.properties', 'utf8').match(/^app\.initial-password=(.+)$/m)?.[1]
+    if (!password) throw new Error('请设置 ADMIN_TEST_PASSWORD')
     await admin.goto(base)
     await admin.fill('#username', 'admin')
     await admin.fill('#password', password)
@@ -65,7 +66,205 @@ async function verify(label, action) {
   }
 }
 
-try {
+const mockItem = {
+  id: 42, name: '慢网模拟活动', typeId: 1, typeName: '讲座', location: '测试地点', publicCode: 'network-test-42',
+  startTime: '2026-12-15T10:00:00', endTime: '2026-12-15T14:00:00', publishedAt: '2026-12-14T10:00:00',
+  registrationDeadline: '2026-12-14T22:00:00', registeredCount: 0, capacity: 10, status: 'CLOSED'
+}
+const mockUrl = '/api/activities/42/checkin'
+const projectionUrl = '/activities/42/checkin/display'
+const mockSetting = { opensAt: mockItem.startTime, closesAt: mockItem.endTime, radiusMeters: 100,
+  latitude: 34, longitude: 108, refreshIntervalSeconds: 120 }
+const stopped = { ...mockItem, state: 'STOPPED', qr: null, serverTime: '2026-12-15T12:00:00',
+  setting: mockSetting, checkedInCount: 0 }
+const opened = { ...stopped, state: 'OPEN', qr: { expiresAt: '2026-12-15T12:02:00', code: 'mock-open-token' } }
+const slowHint = /网络较慢/
+function signal() {
+  let resolve
+  const promise = new Promise(done => { resolve = done })
+  return { resolve, promise }
+}
+async function within(promise, ms, reason) {
+  let timer
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(reason)), ms)
+    })])
+  } finally { clearTimeout(timer) }
+}
+async function verifyMock(label, action) {
+  const page = await browser.newPage()
+  const pageErrors = []
+  page.on('pageerror', e => pageErrors.push(e.message))
+  try {
+    await page.addInitScript(selector => {
+      window.qrAppearance = false
+      new MutationObserver(records => {
+        // 包括被同一帧快速添加、删除的二维码节点，避免只看最终 DOM。
+        if (document.querySelector(selector) || records.some(record => [...record.addedNodes]
+          .some(node => node.matches?.(selector) || node.querySelector?.(selector)))) window.qrAppearance = true
+      }).observe(document, { childList: true, subtree: true })
+    }, qrSelector)
+    await page.route('**/*', route => {
+      const { origin, pathname } = new URL(route.request().url())
+      if (origin !== base) return route.abort()
+      const json = pathname === '/api/auth/me' ? { username: 'mock', displayName: '模拟管理员' }
+        : pathname === '/api/auth/csrf' ? { token: 'mock-csrf' }
+        : pathname === '/api/activities/types' ? [{ id: 1, name: '讲座' }]
+        : pathname === '/api/activities' ? { items: [mockItem], page: 1, pageSize: 8, total: 1 }
+        : pathname === '/api/activities/42' ? { activity: mockItem }
+        : pathname === '/api/activities/42/registrations' ? { total: 0, items: [], registeredCount: 0, checkedInCount: 0 }
+        : null
+      if (json) return route.fulfill({ json })
+      if (pathname.startsWith('/api/')) return route.abort()
+      return route.continue()
+    })
+    await action(page)
+    assert.deepEqual(pageErrors, [])
+    console.log('PASS ' + label)
+  } catch (e) {
+    errors.push(label + ': ' + e.message.replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]'))
+  } finally {
+    await page.close()
+  }
+}
+
+async function slowNetwork() {
+  await verifyMock('两个 5200ms HTTP 200 响应都返回后退出首次加载，随后快速响应恢复', async page => {
+    const received = signal(), release = signal()
+    let requested = 0, returned = 0, active = 0, maxActive = 0
+    await page.route(base + mockUrl, async route => {
+      const responseIndex = ++requested
+      maxActive = Math.max(maxActive, ++active)
+      try {
+        if (responseIndex <= 2) await wait(5200)
+        else await release.promise
+        await route.fulfill({ json: stopped })
+        if (++returned === 2) received.resolve()
+      } finally { active-- }
+    })
+    await page.goto(base + projectionUrl)
+    try {
+      await within(received.promise, 16000, '未收到两条各延迟 5200ms 的响应')
+      assert.equal(await page.getByText('正在获取活动信息…', { exact: true }).count(), 0,
+        '两条 HTTP 200 都已返回，不能仍显示首次加载')
+      await page.getByText(slowHint).waitFor({ timeout: 1500 })
+      await btn(page, '重新加载').waitFor({ timeout: 1500 })
+      assert.equal(maxActive, 1)
+      assert.equal(await page.evaluate(() => window.qrAppearance), false)
+    } finally { release.resolve() }
+    await page.getByRole('heading', { name: '签到已结束', exact: true }).waitFor({ timeout: 8000 })
+    assert.equal(await page.getByText(slowHint).count(), 0)
+  })
+
+  for (const manual of [true, false]) {
+    await verifyMock(manual ? '挂起请求可在硬超时前手动取消和重试' : '无人操作时硬超时也会取消挂起请求并恢复', async page => {
+      const release = signal(), canceled = signal()
+      let reads = 0
+      page.on('requestfailed', req => { if (req.url() === base + mockUrl) canceled.resolve() })
+      await page.route(base + mockUrl, async route => {
+        if (++reads !== 1) return route.fulfill({ json: stopped })
+        await release.promise
+        await route.abort().catch(() => {}) // 浏览器可能已主动关闭这次网络请求。
+      })
+      await page.goto(base + projectionUrl)
+      try {
+        await page.getByText(slowHint).waitFor({ timeout: 7000 })
+        await btn(page, '重新加载').waitFor({ timeout: 1000 })
+        if (manual) {
+          assert.equal(reads, 1, '用户应能主动替换仍在途的读取')
+          await btn(page, '重新加载').click()
+        }
+        await within(canceled.promise, 7000, '挂起读取没有被取消')
+        await page.getByRole('heading', { name: '签到已结束', exact: true }).waitFor({ timeout: 4000 })
+        assert.equal(reads, 2)
+        assert.equal(await page.getByText(slowHint).count(), 0)
+        assert.equal(await page.evaluate(() => window.qrAppearance), false)
+      } finally { release.resolve() }
+    })
+  }
+
+  await verifyMock('新 STOPPED 确认后旧 OPEN 才返回，二维码从未闪现', async page => {
+    const release = signal()
+    let reads = 0
+    // 模拟一次底层无法物理取消的旧网络响应；它确实会在新快照之后送到浏览器。
+    await page.addInitScript(path => {
+      const realFetch = window.fetch.bind(window)
+      let first = true
+      window.fetch = (url, options) => {
+        if (first && url === path) {
+          first = false
+          return realFetch(url, { ...options, signal: undefined })
+        }
+        return realFetch(url, options)
+      }
+    }, mockUrl)
+    await page.route(base + mockUrl, async route => {
+      if (++reads === 1) {
+        await release.promise
+        return route.fulfill({ json: opened })
+      }
+      return route.fulfill({ json: stopped })
+    })
+    await page.goto(base + projectionUrl)
+    try {
+      await page.getByText(slowHint).waitFor({ timeout: 7000 })
+      await btn(page, '重新加载').click()
+      await page.getByRole('heading', { name: '签到已结束', exact: true }).waitFor({ timeout: 4000 })
+      const old = page.waitForResponse(async response => response.url() === base + mockUrl &&
+        (await response.json()).state === 'OPEN', { timeout: 3000 })
+      release.resolve()
+      assert.equal((await old).status(), 200)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      assert.equal(await page.getByRole('heading', { name: '签到已结束', exact: true }).count(), 1)
+      assert.equal(await page.evaluate(() => window.qrAppearance), false)
+    } finally { release.resolve() }
+  })
+
+  await verifyMock('管理页返回并手动重试保留全部未保存字段，失败写入不重放', async page => {
+    const release = signal()
+    let reads = 0, writes = 0
+    await page.route(base + mockUrl, async route => {
+      if (route.request().method() === 'PUT') {
+        writes++
+        return route.fulfill({ status: 503, json: {} })
+      }
+      if (++reads !== 2) return route.fulfill({ json: opened })
+      await release.promise
+      await route.abort().catch(() => {})
+    })
+    await page.goto(base)
+    const dialog = page.getByRole('dialog')
+    await btn(page, '签到管理').click()
+    await btn(dialog, '修改设置').click()
+    const draft = { opensAt: '2026-12-15T10:15', closesAt: '2026-12-15T13:45', latitude: '34.125',
+      longitude: '108.25', radiusMeters: '230', refreshIntervalSeconds: '60' }
+    await dialog.locator('summary').click()
+    for (const [name, value] of Object.entries(draft)) {
+      if (name === 'refreshIntervalSeconds') await field(dialog, name).selectOption(value)
+      else await field(dialog, name).fill(value)
+    }
+    await btn(dialog, '查看签到记录').click()
+    await btn(dialog, '返回签到管理').click()
+    try {
+      await dialog.getByText(slowHint).waitFor({ timeout: 7000 })
+      assert.equal(await btn(dialog, '保存修改').isDisabled(), true)
+      await btn(dialog, '重新加载').click()
+      await dialog.getByText(slowHint).waitFor({ state: 'detached', timeout: 3000 })
+      for (const [name, value] of Object.entries(draft)) assert.equal(await field(dialog, name).inputValue(), value)
+      assert.equal(writes, 0)
+    } finally { release.resolve() }
+    const refreshed = page.waitForResponse(r => r.url() === base + mockUrl && r.request().method() === 'GET',
+      { timeout: 4000 })
+    await btn(dialog, '保存修改').click()
+    await dialog.getByText('暂时无法完成操作，请稍后重试', { exact: true }).waitFor()
+    assert.equal((await refreshed).status(), 200)
+    assert.equal(writes, 1)
+    for (const [name, value] of Object.entries(draft)) assert.equal(await field(dialog, name).inputValue(), value)
+  })
+}
+
+async function realBackend() {
   await verify('超时返回的旧窗口快照不能恢复已撤销的二维码', async ({ id, manage, openPage, reschedule }) => {
     const projection = await openPage()
     await projection.addInitScript(selector => {
@@ -198,8 +397,20 @@ try {
     await phone.getByText('临时签到凭证已过期，请重新扫码').waitFor({ timeout: 3000 })
     assert.equal(await field(phone, 'phone').count(), 0)
   })
+}
+
+try {
+  if (mockOnly) {
+    const { createServer } = await import('vite')
+    vite = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 5297, strictPort: false, hmr: false } })
+    await vite.listen()
+    base = 'http://127.0.0.1:' + vite.httpServer.address().port
+  }
+  await slowNetwork()
+  if (!mockOnly) await realBackend()
 } finally {
   await browser.close()
+  await vite?.close()
 }
 for (const failure of errors) console.error('FAIL ' + failure)
 if (errors.length) process.exitCode = 1

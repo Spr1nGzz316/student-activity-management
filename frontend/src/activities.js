@@ -15,7 +15,7 @@ export function registrationClosedReason(activity) {
 }
 export const describe = e => e instanceof UserMessage ? e.message : '网络连接异常，请稍后重试'
 
-async function request(url, method = 'GET', data) {
+async function request(url, method = 'GET', data, options) {
   const headers = {}
   if (method !== 'GET') headers['X-CSRF-TOKEN'] = await csrfToken()
   let body = data
@@ -23,7 +23,9 @@ async function request(url, method = 'GET', data) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(data)
   }
-  const response = await fetch(url, { method, headers, body })
+  const response = await fetch(url, { method, headers, body, ...options })
+  // 已被替代的读取也不应触发登录过期之类的副作用。
+  options?.signal?.throwIfAborted()
   if (response.status === 401) {
     window.dispatchEvent(new Event('session-expired'))
     const err = new UserMessage('登录已过期，请重新登录')
@@ -78,7 +80,7 @@ export const getPublicActivity = code => request(publicApi(code))
 export const register = (code, form) => request(publicApi(code) + '/registrations', 'POST', form)
 
 const checkinApi = id => adminApi + '/' + id + '/checkin'
-export const getCheckin = id => request(checkinApi(id))
+export const getCheckin = (id, signal) => request(checkinApi(id), 'GET', undefined, { signal, cache: 'no-store' })
 export const enableCheckin = (id, settings) => request(checkinApi(id), 'PUT', settings)
 export const stopCheckin = id => request(checkinApi(id) + '/stop', 'POST')
 export const scanCheckin = (event, code) => request(publicApi(event) + '/checkin/scan', 'POST', { code })

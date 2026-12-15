@@ -35,11 +35,12 @@ export function useCheckin(id) {
   const seconds = ref(0)
   const qrUrl = computed(() => {
     const a = activity.value
-    if (!a?.qr || !seconds.value || failure.value) return ''
+    if (a?.state !== 'OPEN' || !a.qr || !seconds.value || failure.value) return ''
     return posterUrl(a) + '/checkin#' + a.qr.code
   })
-  const tickMs = 250, pollMs = 5000, retryMs = 500
-  let expires = 0, next = 0, version = 0, timer, pendingSince = null, confirmedAt = 0, late = 0
+  const tickMs = 250, pollMs = 5000, timeoutMs = 8000, retryMs = 500
+  const slow = '网络较慢，签到状态暂未确认。'
+  let expires = 0, next = 0, version = 0, timer, pendingRead, writing = false, confirmedAt = 0, failures = 0
 
   function remaining(now) {
     return Math.max(0, Math.ceil((expires - now - tickMs) / 1000))
@@ -48,64 +49,91 @@ export function useCheckin(id) {
     expires = 0
     seconds.value = 0
   }
+  function uncertain(message) {
+    failure.value = message
+    hideCode()
+  }
+  function waitToRetry(message, canRetry = true, minimumDelay = retryMs) {
+    uncertain(message)
+    retry.value = canRetry
+    next = performance.now() + Math.max(minimumDelay, Math.min(pollMs, retryMs * (2 ** failures)))
+    failures = Math.min(failures + 1, 4)
+  }
   function tick() {
     const now = performance.now()
-    if (pendingSince != null && now - pendingSince >= pollMs) hideCode()
+    if (pendingRead && now - pendingRead.startedAt >= pollMs) uncertain(slow)
     seconds.value = remaining(now)
-    if (pendingSince == null && !document.hidden && retry.value && now >= next) load()
+    if (!document.hidden && retry.value && now >= next) read()
   }
   function update(data, requestedAt) {
     const now = performance.now()
-    failure.value = ''
-    retry.value = true
-    // 另一窗口可能已结束签到。超过正常轮询周期的快照即使码还没到期，也不能再展示。
+    // 慢响应不再卡住首次加载，也不能用未经确认的状态或旧码覆盖最后一次确认。
     if (now - requestedAt >= pollMs) {
-      hideCode()
-      next = now + Math.min(pollMs, retryMs * (2 ** late))
-      late = Math.min(late + 1, 4)
+      waitToRetry(slow)
       return
     }
+    failure.value = ''
+    retry.value = true
     activity.value = data
     confirmedAt = requestedAt
-    late = 0
+    failures = 0
     // 预留一次计时器间隔。收到时已过期的码不展示，稍后重新获取。
-    expires = data.qr ? deadline(data.qr.expiresAt, data.serverTime, requestedAt) : 0
+    expires = data.state === 'OPEN' && data.qr ? deadline(data.qr.expiresAt, data.serverTime, requestedAt) : 0
     next = now + pollMs
     if (expires) next = Math.min(next, Math.max(now + retryMs, expires))
     if (data.state === 'SCHEDULED') next = Math.min(next, deadline(data.setting.opensAt, data.serverTime, requestedAt))
     seconds.value = remaining(now)
   }
-  async function read(force) {
-    if (!force && pendingSince != null) return
+  function cancelRead() {
+    const read = pendingRead
+    pendingRead = null
+    if (!read) return
+    clearTimeout(read.timeout)
+    read.controller.abort()
+  }
+  async function read(force = false) {
+    if (writing || (pendingRead && !force)) return
     const request = ++version
-    const requestedAt = pendingSince = performance.now()
+    cancelRead()
+    const current = { controller: new AbortController(), startedAt: performance.now() }
+    pendingRead = current
+    current.timeout = setTimeout(() => {
+      if (request !== version) return
+      version++
+      cancelRead()
+      waitToRetry(slow)
+    }, timeoutMs)
     try {
-      const data = await getCheckin(id)
-      if (request === version) update(data, requestedAt)
+      const data = await getCheckin(id, current.controller.signal)
+      if (request === version) update(data, current.startedAt)
     } catch (e) {
       if (request !== version) return
-      failure.value = describe(e)
-      retry.value = ![401, 404, 409].includes(e.status)
-      hideCode()
-      next = performance.now() + pollMs
+      waitToRetry(describe(e), ![401, 404, 409].includes(e.status), pollMs)
     } finally {
-      if (request === version) pendingSince = null
+      clearTimeout(current.timeout)
+      if (request === version) pendingRead = null
     }
   }
-  function load() { return read(false) }
-  function recheck() {
+  function load() {
     // 从记录页返回时不能重新挂载隐藏前的码；读新状态并使在途读请求作废。
     hideCode()
     return read(true)
   }
   async function change(action) {
     const request = ++version
-    const requestedAt = pendingSince = performance.now()
+    cancelRead()
+    hideCode()
+    const requestedAt = performance.now()
+    writing = true
     try {
       const data = await action()
       if (request === version) update(data, requestedAt)
+    } catch (e) {
+      // 写操作可能已到达服务器，只读状态确认，不自动再次下发。
+      if (request === version) waitToRetry('正在重新确认签到状态。', e.status !== 401)
+      throw e
     } finally {
-      if (request === version) pendingSince = null
+      if (request === version) writing = false
     }
   }
   function focus() {
@@ -113,18 +141,24 @@ export function useCheckin(id) {
       const now = performance.now()
       if (now - confirmedAt >= pollMs) hideCode()
       else seconds.value = remaining(now)
-      load()
+      if (retry.value) read()
     }
   }
+  function online() {
+    if (!document.hidden && retry.value) load()
+  }
   onMounted(() => {
-    load()
+    read()
     timer = setInterval(tick, tickMs)
     document.addEventListener('visibilitychange', focus)
+    window.addEventListener('online', online)
   })
   onUnmounted(() => {
     version++
+    cancelRead()
     clearInterval(timer)
     document.removeEventListener('visibilitychange', focus)
+    window.removeEventListener('online', online)
   })
-  return { activity, loading, failure, retry, seconds, qrUrl, load, recheck, change }
+  return { activity, loading, failure, retry, seconds, qrUrl, load, change }
 }
