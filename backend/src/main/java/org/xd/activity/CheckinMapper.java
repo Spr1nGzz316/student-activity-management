@@ -7,18 +7,24 @@ import org.xd.activity.Checkin.Setting;
 @Mapper
 public interface CheckinMapper {
     @Select("""
-            SELECT opens_at, closes_at, latitude, longitude, radius_meters, enabled
+            SELECT opens_at, closes_at, latitude, longitude, radius_meters, enabled, refresh_interval_seconds
             FROM checkin_setting WHERE activity_id=#{id}
             """)
     Setting setting(long id);
 
     @Insert("""
-            INSERT INTO checkin_setting(activity_id, opens_at, closes_at, latitude, longitude, radius_meters, enabled)
-            VALUES (#{id}, #{s.opensAt}, #{s.closesAt}, #{s.latitude}, #{s.longitude}, #{s.radiusMeters}, TRUE)
+            INSERT INTO checkin_setting(activity_id, opens_at, closes_at, latitude, longitude,
+                                        radius_meters, enabled, refresh_interval_seconds)
+            VALUES (#{id}, #{s.opensAt}, #{s.closesAt}, #{s.latitude}, #{s.longitude},
+                    #{s.radiusMeters}, TRUE, #{s.refreshIntervalSeconds})
             ON DUPLICATE KEY UPDATE opens_at=#{s.opensAt}, closes_at=#{s.closesAt},
-                latitude=#{s.latitude}, longitude=#{s.longitude}, radius_meters=#{s.radiusMeters}, enabled=TRUE
+                latitude=#{s.latitude}, longitude=#{s.longitude}, radius_meters=#{s.radiusMeters},
+                enabled=TRUE, refresh_interval_seconds=#{s.refreshIntervalSeconds}
             """)
     void enable(@Param("id") long id, @Param("s") Setting setting);
+
+    @Update("UPDATE checkin_setting SET closes_at=#{end} WHERE activity_id=#{id} AND closes_at>#{end}")
+    void shorten(@Param("id") long id, @Param("end") LocalDateTime end);
 
     @Update("UPDATE checkin_setting SET enabled=FALSE WHERE activity_id=#{id}")
     void stop(long id);

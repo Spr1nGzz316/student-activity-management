@@ -64,6 +64,8 @@ CREATE TABLE checkin_setting (
   longitude DECIMAL(9,6) NOT NULL CHECK (longitude BETWEEN -180 AND 180),
   radius_meters INT NOT NULL CHECK (radius_meters > 0),
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  refresh_interval_seconds SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+  CONSTRAINT chk_checkin_refresh_interval CHECK (refresh_interval_seconds IN (15, 30, 60, 120)),
   FOREIGN KEY (activity_id) REFERENCES activity(id),
   CHECK (closes_at > opens_at)
 ) ENGINE=InnoDB;

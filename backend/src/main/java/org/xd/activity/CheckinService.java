@@ -71,10 +71,12 @@ public class CheckinService {
         long count = mapper.checkedInCount(a.id());
         LocalDateTime time = now();
         State state = state(a, s, time);
-        DisplayCode qr = state == State.OPEN ? codes.display(a.id(), time, closeTime(a, s)) : null;
+        DisplayCode qr = state == State.OPEN
+                ? codes.display(a.id(), time, closeTime(a, s), s.refreshIntervalSeconds()) : null;
         // 活动时间可能在别的窗口被提前。管理页和投屏显示实际截止时间，和提交校验一致。
         if (s != null && s.opensAt().isBefore(a.endTime()) && s.closesAt().isAfter(a.endTime())) {
-            s = new Setting(s.opensAt(), a.endTime(), s.latitude(), s.longitude(), s.radiusMeters(), s.enabled());
+            s = new Setting(s.opensAt(), a.endTime(), s.latitude(), s.longitude(), s.radiusMeters(),
+                    s.enabled(), s.refreshIntervalSeconds());
         }
         return new Dashboard(a.name(), a.location(), a.publicCode(), a.startTime(), a.endTime(), a.registeredCount(), count,
                 state, s, qr, time);
@@ -89,7 +91,12 @@ public class CheckinService {
         if (end.isAfter(a.endTime())) throw invalid("签到不能晚于活动结束时间");
         validateCoordinates(form.latitude(), form.longitude());
         if (form.radiusMeters() == null || form.radiusMeters() <= 0) throw invalid("签到半径必须为正整数");
-        mapper.enable(id, new Setting(start, end, form.latitude(), form.longitude(), form.radiusMeters(), true));
+        // 旧客户端没有此字段。换码周期不改变扫码后两分钟的凭证期限。
+        int interval = form.refreshIntervalSeconds() == null ? 30 : form.refreshIntervalSeconds();
+        if (interval != 15 && interval != 30 && interval != 60 && interval != 120) {
+            throw invalid("二维码刷新间隔请选择 15、30、60 或 120 秒");
+        }
+        mapper.enable(id, new Setting(start, end, form.latitude(), form.longitude(), form.radiusMeters(), true, interval));
         revoke(id);
         return overview(a);
     }

@@ -29,13 +29,13 @@ class CheckinValidationTest {
         var codes = new CheckinCodes();
         var time = LocalDateTime.of(2026, 12, 16, 9, 5, 7, 555_000_000);
         var close = time.plusSeconds(45);
-        var first = codes.display(1, time, close);
+        var first = codes.display(1, time, close, 30);
         assertEquals(time.plusSeconds(30), first.expiresAt());
-        assertEquals(first, codes.display(1, time.plusSeconds(29), close));
+        assertEquals(first, codes.display(1, time.plusSeconds(29), close, 30));
         assertTrue(codes.matches(1, first.code(), first.expiresAt().minusNanos(1)));
         assertFalse(codes.matches(1, first.code(), first.expiresAt()));
         assertFalse(codes.matches(2, first.code(), time));
-        var second = codes.display(1, first.expiresAt(), close);
+        var second = codes.display(1, first.expiresAt(), close, 30);
         assertNotEquals(first.code(), second.code());
         assertEquals(close, second.expiresAt());
         codes.revoke(1);
