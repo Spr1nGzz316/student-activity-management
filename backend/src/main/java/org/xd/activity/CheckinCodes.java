@@ -19,13 +19,13 @@ final class CheckinCodes {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    DisplayCode display(long id, LocalDateTime now, LocalDateTime close) {
+    DisplayCode display(long id, LocalDateTime now, LocalDateTime close, int refreshIntervalSeconds) {
         DisplayCode current = screens.get(id);
         if (current != null && now.isBefore(current.expiresAt()) && !current.expiresAt().isAfter(close)) {
             return current;
         }
         screens.values().removeIf(value -> !now.isBefore(value.expiresAt()));
-        LocalDateTime expiry = now.plusSeconds(30);
+        LocalDateTime expiry = now.plusSeconds(refreshIntervalSeconds);
         DisplayCode next = new DisplayCode(randomValue(), close.isBefore(expiry) ? close : expiry);
         screens.put(id, next);
         return next;

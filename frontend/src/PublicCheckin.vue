@@ -30,7 +30,7 @@ function end(message) {
   clearInterval(interval)
 }
 function tick() {
-  const now = Date.now()
+  const now = performance.now()
   seconds.value = Math.max(0, Math.ceil((Math.min(expires, closes) - now) / 1000))
   if (seconds.value === 0 && action.value !== 'submitting') {
     end(now >= closes ? '签到已结束，当前无法签到' : '临时签到凭证已过期，请重新扫码')
@@ -45,12 +45,13 @@ async function scan() {
   loading.value = true
   failure.value = ''
   try {
+    const requestedAt = performance.now()
     const data = await scanCheckin(props.code, qr)
     qr = ''
     pass.value = data
     document.title = '现场签到 · ' + data.name
-    expires = deadline(data.expiresAt, data.serverTime)
-    closes = deadline(data.closesAt, data.serverTime)
+    expires = deadline(data.expiresAt, data.serverTime, requestedAt)
+    closes = deadline(data.closesAt, data.serverTime, requestedAt)
     interval = setInterval(tick, 250)
     tick()
   } catch (e) {

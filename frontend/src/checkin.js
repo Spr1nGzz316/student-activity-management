@@ -6,9 +6,9 @@ export const labels = {
   UNSET: '未设置', SCHEDULED: '待开始', OPEN: '签到中', STOPPED: '已结束', ENDED: '已结束'
 }
 
-// 服务端时间为北京时间。根据服务器返回的时间差计时，不要求手机时间与服务器一致。
-export function deadline(until, serverTime) {
-  return Date.now() + Date.parse(until + '+08:00') - Date.parse(serverTime + '+08:00')
+// requestedAt 是单调时钟的请求发出时刻。扣除传输耗时，也不受设备调时影响。
+export function deadline(until, serverTime, requestedAt) {
+  return requestedAt + (Date.parse(until + '+08:00') - Date.parse(serverTime + '+08:00'))
 }
 
 export function locate() {
@@ -38,53 +38,87 @@ export function useCheckin(id) {
     if (!a?.qr || !seconds.value || failure.value) return ''
     return posterUrl(a) + '/checkin#' + a.qr.code
   })
-  let expires = 0, next = 0, version = 0, timer, pending = false
+  const tickMs = 250, pollMs = 5000, retryMs = 500
+  let expires = 0, next = 0, version = 0, timer, pendingSince = null, confirmedAt = 0, late = 0
 
-  function tick() {
-    const now = Date.now()
-    seconds.value = Math.max(0, Math.ceil((expires - now) / 1000))
-    if (!pending && !document.hidden && retry.value && now >= next) load()
+  function remaining(now) {
+    return Math.max(0, Math.ceil((expires - now - tickMs) / 1000))
   }
-  function update(data) {
-    activity.value = data
+  function hideCode() {
+    expires = 0
+    seconds.value = 0
+  }
+  function tick() {
+    const now = performance.now()
+    if (pendingSince != null && now - pendingSince >= pollMs) hideCode()
+    seconds.value = remaining(now)
+    if (pendingSince == null && !document.hidden && retry.value && now >= next) load()
+  }
+  function update(data, requestedAt) {
+    const now = performance.now()
     failure.value = ''
     retry.value = true
-    expires = data.qr ? deadline(data.qr.expiresAt, data.serverTime) : 0
-    next = Date.now() + 5000
-    if (expires) next = Math.min(next, expires)
-    if (data.state === 'SCHEDULED') next = Math.min(next, deadline(data.setting.opensAt, data.serverTime))
-    seconds.value = Math.max(0, Math.ceil((expires - Date.now()) / 1000))
+    // 另一窗口可能已结束签到。超过正常轮询周期的快照即使码还没到期，也不能再展示。
+    if (now - requestedAt >= pollMs) {
+      hideCode()
+      next = now + Math.min(pollMs, retryMs * (2 ** late))
+      late = Math.min(late + 1, 4)
+      return
+    }
+    activity.value = data
+    confirmedAt = requestedAt
+    late = 0
+    // 预留一次计时器间隔。收到时已过期的码不展示，稍后重新获取。
+    expires = data.qr ? deadline(data.qr.expiresAt, data.serverTime, requestedAt) : 0
+    next = now + pollMs
+    if (expires) next = Math.min(next, Math.max(now + retryMs, expires))
+    if (data.state === 'SCHEDULED') next = Math.min(next, deadline(data.setting.opensAt, data.serverTime, requestedAt))
+    seconds.value = remaining(now)
   }
-  async function load() {
-    if (pending) return
+  async function read(force) {
+    if (!force && pendingSince != null) return
     const request = ++version
-    pending = true
+    const requestedAt = pendingSince = performance.now()
     try {
       const data = await getCheckin(id)
-      if (request === version) update(data)
+      if (request === version) update(data, requestedAt)
     } catch (e) {
       if (request !== version) return
       failure.value = describe(e)
       retry.value = ![401, 404, 409].includes(e.status)
-      next = Date.now() + 5000
+      hideCode()
+      next = performance.now() + pollMs
     } finally {
-      if (request === version) pending = false
+      if (request === version) pendingSince = null
     }
+  }
+  function load() { return read(false) }
+  function recheck() {
+    // 从记录页返回时不能重新挂载隐藏前的码；读新状态并使在途读请求作废。
+    hideCode()
+    return read(true)
   }
   async function change(action) {
     const request = ++version
-    pending = true
+    const requestedAt = pendingSince = performance.now()
     try {
       const data = await action()
-      if (request === version) update(data)
+      if (request === version) update(data, requestedAt)
     } finally {
-      if (request === version) pending = false
+      if (request === version) pendingSince = null
     }
   }
-  function focus() { if (!document.hidden) load() }
+  function focus() {
+    if (!document.hidden) {
+      const now = performance.now()
+      if (now - confirmedAt >= pollMs) hideCode()
+      else seconds.value = remaining(now)
+      load()
+    }
+  }
   onMounted(() => {
     load()
-    timer = setInterval(tick, 250)
+    timer = setInterval(tick, tickMs)
     document.addEventListener('visibilitychange', focus)
   })
   onUnmounted(() => {
@@ -92,5 +126,5 @@ export function useCheckin(id) {
     clearInterval(timer)
     document.removeEventListener('visibilitychange', focus)
   })
-  return { activity, loading, failure, retry, seconds, qrUrl, load, change }
+  return { activity, loading, failure, retry, seconds, qrUrl, load, recheck, change }
 }

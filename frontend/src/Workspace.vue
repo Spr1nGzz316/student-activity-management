@@ -91,7 +91,7 @@ async function open(action, activity) {
 }
 function syncList() { return search(result.value.page, applied.value, true) }
 function close() {
-  const refresh = ['roster', 'checkin', 'attendance', 'share', 'published'].includes(panel.value)
+  const refresh = ['roster', 'checkin', 'share', 'published'].includes(panel.value)
   panel.value = ''
   if (refresh) syncList()
 }
@@ -260,8 +260,7 @@ onUnmounted(() => {
     <ActivityEditor v-if="['create','edit'].includes(panel)" :detail="selected" :types="types"
                     @close="close" @saved="saved"/>
     <RegistrationRoster v-else-if="panel === 'roster'" :activity="selected.activity" @close="close"/>
-    <CheckinManager v-else-if="panel === 'checkin'" :event="selected.activity" @close="close" @records="panel = 'attendance'"/>
-    <RegistrationRoster v-else-if="panel === 'attendance'" :activity="selected.activity" attendance @close="panel = 'checkin'"/>
+    <CheckinManager v-else-if="panel === 'checkin'" :event="selected.activity" @close="close"/>
     <ActivityShare v-else-if="panel === 'share' || panel === 'published'" :activity="selected.activity"
                    :published="panel === 'published'" @close="close" @edit="panel = 'edit'"/>
     <ActivityActions v-else-if="panel" :detail="selected" :action="panel"

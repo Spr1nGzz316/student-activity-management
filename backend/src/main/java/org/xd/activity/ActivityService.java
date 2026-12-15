@@ -105,8 +105,26 @@ public class ActivityService {
         Activity previous = lock(id);
         Form form = validate(input, previous);
         mapper.update(id, form);
+        if (!form.endTime().equals(previous.endTime()) && previous.publishedAt() != null) {
+            adjustCheckinEnd(previous, form.endTime());
+        }
         files.save(id, form.removeAttachmentIds(), additions);
         return detail(id);
+    }
+
+    // 与活动修改共用事务和行锁。保留曾经生效的最早截止时间，延长活动不能自动延长签到。
+    private void adjustCheckinEnd(Activity previous, LocalDateTime newEnd) {
+        long id = previous.id();
+        Checkin.Setting setting = checkins.setting(id);
+        if (setting == null || !setting.enabled()) return;
+        LocalDateTime limit = newEnd.isBefore(previous.endTime()) ? newEnd : previous.endTime();
+        if (!limit.isAfter(now()) || !limit.isAfter(setting.opensAt())) {
+            // 停止后扫码和提交均被拦截。手动重新开启时会重新生成二维码。
+            checkins.stop(id);
+            checkins.revoke(id);
+        } else if (limit.isBefore(setting.closesAt())) {
+            checkins.shorten(id, limit);
+        }
     }
 
     @Transactional
