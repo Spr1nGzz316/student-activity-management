@@ -18,10 +18,12 @@ public class ActivityService {
     private static final int PAGE_SIZE = 8;
     private final ActivityMapper mapper;
     private final ActivityFiles files;
+    private final CheckinMapper checkins;
 
-    public ActivityService(ActivityMapper mapper, ActivityFiles files) {
+    public ActivityService(ActivityMapper mapper, ActivityFiles files, CheckinMapper checkins) {
         this.mapper = mapper;
         this.files = files;
+        this.checkins = checkins;
     }
 
     private LocalDateTime now() {
@@ -51,16 +53,23 @@ public class ActivityService {
 
     @Transactional(readOnly = true)
     public Roster roster(long id, String keyword, int requested) {
+        return roster(id, keyword, requested, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Roster roster(long id, String keyword, int requested, Boolean checkedIn) {
         if (requested < 1) throw invalid("请输入正确的页码");
         String term = keyword == null ? "" : keyword.strip();
         if (term.length() > 100) throw invalid("查询内容不能超过 100 个字符");
         Activity activity = find(id);
         if (activity.publishedAt() == null) throw conflict("活动尚未发布");
         String phone = term.replaceAll("[\\s-]", "");
-        long total = term.isEmpty() ? activity.registeredCount() : mapper.countParticipants(id, term, phone);
+        long total = term.isEmpty() && checkedIn == null ? activity.registeredCount()
+                : mapper.countParticipants(id, term, phone, checkedIn);
         int page = boundedPage(requested, total);
-        var rows = mapper.participants(id, term, phone, (page - 1L) * PAGE_SIZE, PAGE_SIZE);
-        return new Roster(rows, total, page, PAGE_SIZE, activity.registeredCount(), activity.capacity());
+        var rows = mapper.participants(id, term, phone, checkedIn, (page - 1L) * PAGE_SIZE, PAGE_SIZE);
+        return new Roster(rows, total, page, PAGE_SIZE, activity.registeredCount(), activity.capacity(),
+                checkins.checkedInCount(id));
     }
 
     private Activity find(long id) {
@@ -86,7 +95,7 @@ public class ActivityService {
     }
 
     // 编辑、发布、删除和报名都先锁同一行，锁内再读取当前人数和状态。
-    private Activity lock(long id) {
+    Activity lock(long id) {
         if (mapper.lock(id) == null) throw missing();
         return find(id);
     }
@@ -122,7 +131,7 @@ public class ActivityService {
         if (mapper.lock(id) == null || mapper.softDelete(id, now()) != 1) throw missing();
     }
 
-    private long idFor(String code) {
+    long idFor(String code) {
         if (!code.matches("[0-9a-f]{32}")) throw missing();
         Long id = mapper.publicId(code);
         if (id == null) throw missing();
@@ -148,8 +157,7 @@ public class ActivityService {
     public void register(String code, Registration input) {
         String name = required(input.name(), "姓名", 50);
         String college = required(input.college(), "学院", 100);
-        String phone = required(input.phone(), "手机号", 20).replaceAll("[\\s-]", "");
-        if (!phone.matches("1[3-9][0-9]{9}")) throw invalid("请输入正确的 11 位手机号");
+        String phone = normalizePhone(input.phone());
         Activity row = lock(idFor(code));
         LocalDateTime time = now();
         checkPage(row, time);
@@ -189,6 +197,12 @@ public class ActivityService {
         return new Form(name, f.typeId(), description, start, end, location, deadline,
                 f.capacity(), liveUrl, expires,
                 f.removeAttachmentIds() == null ? List.of() : f.removeAttachmentIds());
+    }
+
+    static String normalizePhone(String input) {
+        String phone = required(input, "手机号", 20).replaceAll("[\\s-]", "");
+        if (!phone.matches("1[3-9][0-9]{9}")) throw invalid("请输入正确的 11 位手机号");
+        return phone;
     }
 
     static String required(String input, String field, int limit) {

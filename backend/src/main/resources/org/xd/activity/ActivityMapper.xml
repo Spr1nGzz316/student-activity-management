@@ -44,7 +44,14 @@
     </select>
 
     <sql id="participantFilters">
-        WHERE activity_id = #{id}
+        FROM registration r LEFT JOIN checkin_record c ON c.registration_id=r.id
+        WHERE r.activity_id = #{id}
+        <if test="checkedIn != null">
+            <choose>
+                <when test="checkedIn">AND c.registration_id IS NOT NULL</when>
+                <otherwise>AND c.registration_id IS NULL</otherwise>
+            </choose>
+        </if>
         <if test="keyword != ''">
             AND (LOCATE(#{keyword}, participant_name) > 0 OR LOCATE(#{keyword}, college) > 0
                 <if test="phone.length() == 4">OR RIGHT(phone, 4) = #{phone}</if>
@@ -53,12 +60,12 @@
         </if>
     </sql>
     <select id="countParticipants" resultType="long">
-        SELECT COUNT(*) FROM registration <include refid="participantFilters"/>
+        SELECT COUNT(*) <include refid="participantFilters"/>
     </select>
     <select id="participants" resultType="org.xd.activity.Activity$Participant">
-        SELECT id, participant_name, CONCAT(LEFT(phone, 3), '****', RIGHT(phone, 4)) AS masked_phone,
-               college, registered_at
-        FROM registration <include refid="participantFilters"/>
-        ORDER BY registered_at DESC, id DESC LIMIT #{size} OFFSET #{offset}
+        SELECT r.id, participant_name, CONCAT(LEFT(phone, 3), '****', RIGHT(phone, 4)) AS masked_phone,
+               college, registered_at, c.checked_in_at
+        <include refid="participantFilters"/>
+        ORDER BY registered_at DESC, r.id DESC LIMIT #{size} OFFSET #{offset}
     </select>
 </mapper>

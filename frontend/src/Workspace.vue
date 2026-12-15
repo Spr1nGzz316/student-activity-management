@@ -3,6 +3,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { listActivities, loadTypes, getActivity, states, dateTime, describe } from './activities.js'
 import ActivityEditor from './ActivityEditor.vue'
 import RegistrationRoster from './RegistrationRoster.vue'
+import CheckinManager from './CheckinManager.vue'
 import ActivityShare from './ActivityShare.vue'
 import ActivityActions from './ActivityActions.vue'
 import Icon from './Icon.vue'
@@ -90,7 +91,7 @@ async function open(action, activity) {
 }
 function syncList() { return search(result.value.page, applied.value, true) }
 function close() {
-  const refresh = ['roster', 'share', 'published'].includes(panel.value)
+  const refresh = ['roster', 'checkin', 'attendance', 'share', 'published'].includes(panel.value)
   panel.value = ''
   if (refresh) syncList()
 }
@@ -212,6 +213,7 @@ onUnmounted(() => {
                 <button v-if="a.publishedAt" @click="open('share', a)">分享</button>
                 <button v-else @click="open('publish', a)">发布</button>
                 <button v-if="a.publishedAt" @click="open('roster', a)">报名名单</button>
+                <button v-if="a.publishedAt" @click="open('checkin', a)">签到管理</button>
                 <button class="danger-link" @click="open('remove', a)">删除</button>
               </td>
             </tr>
@@ -258,6 +260,8 @@ onUnmounted(() => {
     <ActivityEditor v-if="['create','edit'].includes(panel)" :detail="selected" :types="types"
                     @close="close" @saved="saved"/>
     <RegistrationRoster v-else-if="panel === 'roster'" :activity="selected.activity" @close="close"/>
+    <CheckinManager v-else-if="panel === 'checkin'" :event="selected.activity" @close="close" @records="panel = 'attendance'"/>
+    <RegistrationRoster v-else-if="panel === 'attendance'" :activity="selected.activity" attendance @close="panel = 'checkin'"/>
     <ActivityShare v-else-if="panel === 'share' || panel === 'published'" :activity="selected.activity"
                    :published="panel === 'published'" @close="close" @edit="panel = 'edit'"/>
     <ActivityActions v-else-if="panel" :detail="selected" :action="panel"

@@ -38,7 +38,7 @@ async function submit() {
         <p class="muted">{{ period(a) }} · {{ a.location }}</p>
         <template v-if="action === 'remove'">
           <p class="warning">确认删除这场活动吗？</p>
-          <p class="muted">删除后活动将从列表移除。{{ a.publishedAt ? '原宣传页和报名入口将关闭，已有记录会保留。' : '' }}</p>
+          <p class="muted">删除后活动将从列表移除。{{ a.publishedAt ? '原宣传页、报名和签到入口将关闭，已有记录会保留。' : '' }}</p>
         </template>
         <template v-else-if="action === 'publish'">
           <label class="expires">宣传页失效时间

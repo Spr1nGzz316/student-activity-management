@@ -26,7 +26,9 @@ async function request(url, method = 'GET', data) {
   const response = await fetch(url, { method, headers, body })
   if (response.status === 401) {
     window.dispatchEvent(new Event('session-expired'))
-    throw new UserMessage('登录已过期，请重新登录')
+    const err = new UserMessage('登录已过期，请重新登录')
+    err.status = 401
+    throw err
   }
   if (response.status === 403) throw new UserMessage('页面已过期，请重试')
   if (response.status === 413) throw new UserMessage('附件过大，请选择 5 MB 以内的文件')
@@ -52,9 +54,11 @@ export function listActivities(filters, page) {
   }
   return request(adminApi + '?' + params)
 }
-export function getRegistrations(id, keyword, page) {
+export function getRegistrations(id, keyword, page, checkedIn = null) {
   const url = adminApi + '/' + id + '/registrations'
-  return keyword ? request(url + '/search', 'POST', { keyword, page }) : request(url + '?page=' + page)
+  const params = new URLSearchParams({ page })
+  if (checkedIn != null) params.set('checkedIn', checkedIn)
+  return keyword ? request(url + '/search', 'POST', { keyword, page, checkedIn }) : request(url + '?' + params)
 }
 
 export const getActivity = id => request(adminApi + '/' + id)
@@ -72,3 +76,10 @@ export function saveActivity(id, form, files) {
 }
 export const getPublicActivity = code => request(publicApi(code))
 export const register = (code, form) => request(publicApi(code) + '/registrations', 'POST', form)
+
+const checkinApi = id => adminApi + '/' + id + '/checkin'
+export const getCheckin = id => request(checkinApi(id))
+export const enableCheckin = (id, settings) => request(checkinApi(id), 'PUT', settings)
+export const stopCheckin = id => request(checkinApi(id) + '/stop', 'POST')
+export const scanCheckin = (event, code) => request(publicApi(event) + '/checkin/scan', 'POST', { code })
+export const submitCheckin = (event, form) => request(publicApi(event) + '/checkin', 'POST', form)

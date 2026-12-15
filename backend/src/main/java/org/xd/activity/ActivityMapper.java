@@ -19,10 +19,11 @@ public interface ActivityMapper {
                           @Param("offset") long offset, @Param("size") int size);
 
     long countParticipants(@Param("id") long id, @Param("keyword") String keyword,
-                           @Param("phone") String phone);
+                           @Param("phone") String phone, @Param("checkedIn") Boolean checkedIn);
 
     List<Participant> participants(@Param("id") long id, @Param("keyword") String keyword,
-                                   @Param("phone") String phone, @Param("offset") long offset,
+                                   @Param("phone") String phone, @Param("checkedIn") Boolean checkedIn,
+                                   @Param("offset") long offset,
                                    @Param("size") int size);
 
     Activity find(@Param("id") long id, @Param("now") LocalDateTime now);

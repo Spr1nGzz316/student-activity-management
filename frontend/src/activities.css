@@ -87,7 +87,7 @@
 .activities th:nth-child(4) { width:10% }
 .activities th:nth-child(5) { width:11% }
 .activities th:nth-child(6) { width:12% }
-.activities th:nth-child(7) { width:215px }
+.activities th:nth-child(7) { width:268px }
 .activities td { padding:18px 8px; border-bottom:1px solid var(--rule); vertical-align:middle; overflow-wrap:anywhere }
 .activities :is(td,th):first-child { padding-left:24px }
 .activities tbody tr:hover { background:#fafcff }
@@ -110,7 +110,7 @@
 progress::-webkit-progress-bar { background:#e9eef6 }
 progress::-webkit-progress-value { background:#4575e3 }
 progress::-moz-progress-bar { background:#4575e3 }
-.operations button { color:var(--blue); padding:7px 0; margin-right:15px; font-weight:500 }
+.operations button { color:var(--blue); padding:7px 0; margin-right:12px; font-weight:500 }
 .operations button:last-child { margin-right:0 }
 .workspace .danger-link { color:#bd3646 }
 .operations button:hover,.danger-link:hover { text-decoration:underline }
@@ -205,8 +205,8 @@ progress::-moz-progress-bar { background:#4575e3 }
   .more-filters { gap:9px }
   .more-filters select { min-width:95px }
   .activities :is(td,th):first-child { padding-left:16px }
-  .activities th:nth-child(7) { width:192px }
-  .operations button { margin-right:10px }
+  .activities th:nth-child(7) { width:248px }
+  .operations button { margin-right:8px }
 }
 @media (max-width:990px) {
   .filters { flex-wrap:wrap }
@@ -217,7 +217,7 @@ progress::-moz-progress-bar { background:#4575e3 }
   .activities th:nth-child(3) { width:16% }
   .activities th:nth-child(4) { width:95px }
   .activities th:nth-child(6) { width:105px }
-  .activities th:nth-child(7) { width:180px }
+  .activities th:nth-child(7) { width:234px }
   .activities td { font-size:13px }
   .activity-title { font-size:14px }
 }
@@ -254,7 +254,7 @@ progress::-moz-progress-bar { background:#4575e3 }
   .count-cell { grid-area:3 / 2; text-align:right }
   .count-cell progress { display:none }
   .activities .operations { grid-area:4 / 1 / 5 / -1; border-top:1px solid var(--rule); margin-top:5px; text-align:right; font-size:14px }
-  .operations button { padding:10px 0; margin-right:24px }
+  .operations button { padding:10px 0; margin-right:clamp(9px, 4vw, 24px) }
   .mobile-only { display:inline }
   .sub { display:inline; margin-left:5px }
   .empty { min-height:360px }
