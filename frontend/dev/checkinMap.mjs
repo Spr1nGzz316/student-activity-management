@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+const deployment = readFileSync(new URL('../../deploy/https.template', import.meta.url), 'utf8')
+const framePolicy = deployment.split('\n').find(line => line.includes('add_header Content-Security-Policy') && line.includes('sandbox allow-scripts'))?.split('"')[1]
+if (!framePolicy) throw new Error('Map frame policy is missing')
+
 // 仅供本地开发服务器，生产构建不使用此插件。密钥来自进程环境，不用 VITE_ 注入。
 const paths = new Set(['/v3/place/text', '/v5/place/text', '/v3/assistant/coordinate/convert'])
 const prefix = '/_AMapService/'
@@ -11,13 +17,24 @@ export function checkinMapDev() {
       const webKey = process.env.ACTIVITY_AMAP_WEB_KEY
       const securityCode = process.env.ACTIVITY_AMAP_SECURITY_CODE
       const enabled = process.env.ACTIVITY_AMAP_ENABLED === '1' && webKey && securityCode
+      const generation = randomUUID()
       const target = server.config.server.proxy?.['/api']
       const auth = new URL('/api/auth/me', typeof target === 'string' ? target : target?.target ?? 'http://127.0.0.1:8085')
       server.middlewares.use(async (req, res, next) => {
+        if (req.url?.split('?')[0] === '/checkin-map-frame.html') {
+          const authority = req.headers.host ?? ''
+          if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(authority)) { res.writeHead(403).end(); return }
+          const scheme = req.socket.encrypted ? 'https://' : 'http://'
+          res.setHeader('Content-Security-Policy', framePolicy.replace('https://__IP__', scheme + authority))
+          res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()')
+          res.setHeader('Referrer-Policy', 'strict-origin')
+          res.setHeader('Cache-Control', 'no-store')
+          return next()
+        }
         if (req.url !== config && !req.url.startsWith(prefix)) return next()
-        const send = (status, body = '', type = 'application/json') => {
+        const send = (status, body = '', type = 'application/json', extra = {}) => {
           res.writeHead(status, { 'Cache-Control': 'no-store', 'Content-Type': type,
-            'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' })
+            'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', ...extra })
           res.end(body)
         }
         if (!enabled) return send(req.url === config ? 204 : 404)
@@ -31,8 +48,9 @@ export function checkinMapDev() {
             signal: AbortSignal.timeout(2500) })
           await status.body?.cancel()
           if (status.status !== 200) return send(403)
-          if (probe) return send(200)
-          if (req.url === config) return send(200, JSON.stringify({ webKey }))
+          if (req.url === config) {
+            return send(200, probe ? '' : JSON.stringify({ webKey }), 'application/json', { 'X-Map-Generation': generation })
+          }
           const url = new URL(req.url, 'https://restapi.amap.com')
           const path = url.pathname.slice(prefix.length - 1)
           if (!url.pathname.startsWith(prefix) || !paths.has(path)) return send(404)

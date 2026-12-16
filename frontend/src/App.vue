@@ -37,6 +37,7 @@ function signIn() {
 function signOut() {
   perform(async () => {
     await logout()
+    window.dispatchEvent(new Event('admin-signed-out'))
     admin.value = null
     username.value = ''
   })
@@ -44,7 +45,11 @@ function signOut() {
 
 function refresh() {
   if (!loading.value && !admin.value) return
-  perform(async () => { admin.value = await currentAdmin() })
+  perform(async () => {
+    const account = await currentAdmin()
+    if (admin.value && !account) window.dispatchEvent(new Event('admin-signed-out'))
+    admin.value = account
+  })
 }
 
 function expired() {

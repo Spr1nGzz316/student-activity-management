@@ -54,6 +54,8 @@ services:
     volumes:
       - ./activity.jar:/app/activity.jar:ro
       - ./uploads:/app/uploads
+      - ./map-pilot:/run/activity-map:ro
+      - ./map-pilot-usage:/var/lib/activity-map-usage
     entrypoint: ["java","-Xms128m","-Xmx640m","-Duser.timezone=Asia/Shanghai","-jar","/app/activity.jar"]
     networks: [data,front]
   web:

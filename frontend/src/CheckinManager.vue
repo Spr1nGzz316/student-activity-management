@@ -7,8 +7,9 @@ import RegistrationRoster from './RegistrationRoster.vue'
 import Sheet from './Sheet.vue'
 import Icon from './Icon.vue'
 
-// 地图只可在显式配置的本机开发服务使用；云端保留原定位和手工输入。
-const CheckinMap = import.meta.env.DEV ? defineAsyncComponent(() => import('./CheckinMap.vue')) : null
+// 普通首页和旧管理员书签由同一组件服务；进入可编辑签到表单后才探测账号权限。
+const mapContext = ['/', '/admin/map-pilot'].includes(location.pathname)
+const CheckinMap = mapContext ? defineAsyncComponent(() => import('./CheckinMap.vue')) : null
 
 const props = defineProps({ event: Object })
 const emit = defineEmits(['close'])
@@ -208,6 +209,7 @@ async function save(stop = false) {
 .attendance b { font-size:20px; color:var(--blue) }
 .center-line { border-top:1px solid var(--rule); padding-top:16px }
 .center-line > div { min-width:0 }
+.manual { padding:10px 12px; border:1px solid var(--rule); border-radius:9px }
 .manual summary { cursor:pointer; font-weight:500; color:var(--blue); width:fit-content }
 .coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:10px }
 .start-field { min-width:0 }

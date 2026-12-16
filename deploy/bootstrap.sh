@@ -6,6 +6,8 @@ ip="${1:?public IPv4 required}"
 mkdir -p conf acme/.well-known/acme-challenge tls
 chmod 700 tls
 install -d -m 700 -o 10001 -g 10001 uploads
+install -d -m 750 -o root -g 10001 map-pilot
+install -d -m 700 -o 10001 -g 10001 map-pilot-usage
 chmod 755 dist dist/assets
 chmod 644 dist/*.* dist/assets/* activity.jar schema.sql grants.sql
 if [[ ! -s .env ]]; then
