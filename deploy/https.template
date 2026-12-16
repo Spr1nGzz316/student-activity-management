@@ -1,5 +1,10 @@
 limit_req_zone $binary_remote_addr zone=signin:1m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=registration:1m rate=120r/m;
+# Only the management entry (and its old bookmark) may embed the single map document.
+map $request_uri $activity_csp {
+    default "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    ~^/(?:admin/map-pilot)?(?:[?].*)?$ "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src https://__IP__/checkin-map-frame.html; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+}
 server {
     listen 443 ssl default_server;
     server_name __IP__;
@@ -12,7 +17,7 @@ server {
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy no-referrer always;
     add_header Permissions-Policy "geolocation=(self), camera=(), microphone=()" always;
-    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
+    add_header Content-Security-Policy $activity_csp always;
 
     root /usr/share/nginx/html;
     location / { try_files $uri $uri/ /index.html; }
@@ -38,6 +43,44 @@ server {
     location ~ ^/api/public/activities/[a-f0-9]+/registrations$ {
         limit_req zone=registration burst=40 nodelay;
         limit_req_status 429;
+        proxy_pass http://$backend;
+    }
+    location = /admin/map-pilot {
+        auth_request /_check-pilot-admin;
+        try_files /index.html =404;
+    }
+    # The map SDK runs only in the opaque-origin child document.
+    location = /checkin-map-frame.html {
+        auth_request /_check-pilot-admin;
+        try_files /checkin-map-frame.html =404;
+        add_header X-Content-Type-Options nosniff always;
+        add_header X-Frame-Options SAMEORIGIN always;
+        add_header Referrer-Policy strict-origin always;
+        add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
+        add_header Cache-Control no-store always;
+        add_header Content-Security-Policy "default-src 'none'; script-src https://__IP__/checkin-map-frame.js 'unsafe-eval' https://webapi.amap.com https://a.amap.com https://jsapi-service.amap.com/mapsplugincdn; style-src 'unsafe-inline' https://webapi.amap.com https://a.amap.com; connect-src https://o4.amap.com/style/ https://jsapi.amap.com/web_map/get_tile https://jsapi.amap.com/web/init https://webapi.amap.com https://vdata.amap.com https://a.amap.com https://wprd01.is.autonavi.com https://wprd02.is.autonavi.com https://wprd03.is.autonavi.com https://wprd04.is.autonavi.com https://webrd01.is.autonavi.com https://webrd02.is.autonavi.com https://webrd03.is.autonavi.com https://webrd04.is.autonavi.com; img-src data: blob: https://o4.amap.com/icon/ https://webapi.amap.com https://a.amap.com https://wprd01.is.autonavi.com https://wprd02.is.autonavi.com https://wprd03.is.autonavi.com https://wprd04.is.autonavi.com https://webrd01.is.autonavi.com https://webrd02.is.autonavi.com https://webrd03.is.autonavi.com https://webrd04.is.autonavi.com; font-src data: https://webapi.amap.com https://a.amap.com; worker-src blob:; sandbox allow-scripts; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" always;
+    }
+    location = /checkin-map-frame.js {
+        try_files /checkin-map-frame.js =404;
+        expires -1;
+    }
+    location = /_check-pilot-admin {
+        internal;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Forwarded "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://$backend/api/auth/me;
+    }
+    location = /__checkin-map/config {
+        access_log off;
+        error_log /dev/null crit;
+        proxy_pass http://$backend;
+    }
+    location ^~ /_AMapService/ {
+        access_log off;
+        error_log /dev/null crit;
         proxy_pass http://$backend;
     }
     location /api/ { proxy_pass http://$backend; }

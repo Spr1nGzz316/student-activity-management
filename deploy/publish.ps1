@@ -4,13 +4,14 @@ param(
     [Parameter(Mandatory)][ipaddress]$Server,
     [Parameter(Mandatory)][string]$IdentityFile,
     [string]$InterfaceAlias,
+    [string]$JarPath,
     [switch]$PackageOnly
 )
 $ErrorActionPreference = 'Stop'
 if ($Server.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'IPv4 required' }
 $ip = $Server.IPAddressToString
 $root = Split-Path $PSScriptRoot -Parent
-$jar = Join-Path $root 'backend/target/activity-0.1.0.jar'
+$jar = if ($JarPath) { (Resolve-Path -LiteralPath $JarPath).Path } else { Join-Path $root 'backend/target/activity-0.1.0.jar' }
 $dist = Join-Path $root 'frontend/dist'
 $deploy = Join-Path $root 'deploy'
 $work = Join-Path $root 'backend/target/release'
@@ -29,7 +30,7 @@ try {
 $staging = Join-Path $work ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory((Join-Path $staging 'dist/assets'))
 Copy-Item -LiteralPath $jar -Destination (Join-Path $staging 'activity.jar')
-foreach ($name in @('index.html','campus.svg')) {
+foreach ($name in @('index.html','campus.svg','checkin-map-frame.html','checkin-map-frame.js')) {
     Copy-Item -LiteralPath (Join-Path $dist $name) -Destination (Join-Path $staging 'dist')
 }
 $assets = Get-ChildItem -LiteralPath (Join-Path $dist 'assets') -File

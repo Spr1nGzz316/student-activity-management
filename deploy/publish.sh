@@ -13,6 +13,8 @@ flock -n 9 || { echo "A deployment is in progress"; exit 1; }
 test -s .env
 test -s "$stage/activity.jar"
 test -s "$stage/dist/index.html"
+test -s "$stage/dist/checkin-map-frame.html"
+test -s "$stage/dist/checkin-map-frame.js"
 test -s "$stage/compose.yaml"
 test -s "$stage/https.template"
 test -s "$stage/bootstrap.sh"
@@ -29,6 +31,10 @@ cp conf/http.conf "$stage/check/http.conf"
 docker run --rm --network none --entrypoint nginx \
   -v "$stage/check:/etc/nginx/conf.d:ro" -v "$PWD/tls:/etc/nginx/tls:ro" nginx:stable-alpine -t
 install -d -m 700 -o 10001 -g 10001 uploads
+test ! -L map-pilot
+test ! -L map-pilot-usage
+install -d -m 750 -o root -g 10001 map-pilot
+install -d -m 700 -o 10001 -g 10001 map-pilot-usage
 backup="backups/$(date -u +%Y%m%dT%H%M%S)-$(basename "$stage")"
 mkdir -p "$backup"
 cp -p activity.jar compose.yaml bootstrap.sh https.template https.ready "$backup/"
@@ -43,6 +49,10 @@ static_files() {
   # Static assets have content hashes. Publish them before switching index.html.
   install -m 644 "$1"/assets/* dist/assets/
   replace "$1/campus.svg" dist/campus.svg
+  local f
+  for f in checkin-map-frame.js checkin-map-frame.html; do
+    if [[ -f "$1/$f" ]]; then replace "$1/$f" "dist/$f"; else rm -f -- "dist/$f"; fi
+  done
   replace "$1/index.html" dist/index.html
 }
 reload_web() {
@@ -86,6 +96,16 @@ fi
 static_files "$stage/dist"
 curl -fsS --max-time 8 --resolve "$ip:443:127.0.0.1" "https://$ip/" | cmp - "$stage/dist/index.html"
 [[ "$(status /events/preview)" == 200 ]]
+headers() { curl -fsS --max-time 8 --resolve "$ip:443:127.0.0.1" -D - -o /dev/null "https://$ip$1"; }
+main_headers="$(headers "/?source=release-check")"
+public_headers="$(headers "/events/preview")"
+grep -Fiq "frame-src https://$ip/checkin-map-frame.html;" <<< "$main_headers"
+if grep -Fiq "unsafe-eval" <<< "$main_headers"; then echo "Unexpected main-page script policy" >&2; false; fi
+grep -Fiq "frame-src 'none';" <<< "$public_headers"
+[[ "$(status /admin/map-pilot)" == 401 ]]
+[[ "$(status /checkin-map-frame.html)" == 401 ]]
+[[ "$(status /__checkin-map/config)" == 401 ]]
+[[ "$(status /_AMapService/v3/place/text)" == 401 ]]
 trap - ERR
 docker compose ps
 echo "Release verified."
