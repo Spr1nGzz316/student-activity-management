@@ -14,10 +14,12 @@ public class ActivityErrors {
     private static final Logger log = LoggerFactory.getLogger(ActivityErrors.class);
 
     public record Notice(String message) {}
+    public record VersionNotice(String code, String message) {}
 
     @ExceptionHandler(ActivityProblem.class)
-    ResponseEntity<Notice> businessError(ActivityProblem error) {
-        return ResponseEntity.status(error.status).body(new Notice(error.getMessage()));
+    ResponseEntity<?> businessError(ActivityProblem error) {
+        return ResponseEntity.status(error.status).body(error.code == null ? new Notice(error.getMessage())
+                : new VersionNotice(error.code, error.getMessage()));
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,

@@ -109,7 +109,6 @@ onUnmounted(() => {
     </div>
     <article v-else-if="pass" class="poster compact">
       <div class="poster-top">
-        <img src="/campus.svg" alt="">
         <div class="poster-brand"><Icon name="logo" :size="24"/>高校学生活动管理系统</div>
         <div class="poster-tag">现场签到</div>
         <h1>{{ pass.name }}</h1>
@@ -130,7 +129,7 @@ onUnmounted(() => {
                    maxlength="20" placeholder="请输入报名时的手机号" :disabled="!!action">
           </label>
           <p class="muted">提交时需允许定位，仅用于核对你是否在会场范围内，不保存你的坐标。</p>
-          <p v-if="error" role="alert">{{ error }}</p>
+          <p v-if="error" class="form-feedback" role="alert">{{ error }}</p>
           <button type="submit" class="btn solid" :disabled="!!action">
             <Icon name="pin"/>{{ buttonText }}
           </button>
@@ -143,6 +142,5 @@ onUnmounted(() => {
 <style scoped>
 .poster-info b { margin-left:8px; color:var(--blue); font-size:18px; font-variant-numeric:tabular-nums }
 .poster-info b.urgent { color:#b83043 }
-.signup-form [role=alert] { margin-top:12px }
 .gate { max-width:430px; padding-inline:18px }
 </style>

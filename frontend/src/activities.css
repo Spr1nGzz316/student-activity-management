@@ -61,7 +61,8 @@
 .exit { padding:0 0 0 21px; margin-left:13px; border-left:1px solid var(--border); color:var(--soft) }
 .reset:hover,.exit:hover { color:var(--blue) }
 .page-head { padding:35px 0 24px; justify-content:space-between }
-.page-head h1 { font-size:28px; letter-spacing:.02em }
+.page-head h1 { font-size:28px; line-height:1.3 }
+.page-title p { margin-top:5px; color:var(--soft); font-size:13px }
 .page-head .btn { height:42px }
 .workspace main { padding-bottom:50px }
 .list-surface { background:white; border:1px solid #e1e7f1; border-radius:13px; box-shadow:0 5px 21px #17397105 }
@@ -81,16 +82,16 @@
   font-variant-numeric:tabular-nums; font-size:14px;
 }
 .activities th { background:#f7f9fd; color:#53647e; font-size:13px; font-weight:550; padding:13px 8px; border-block:1px solid var(--rule) }
-.activities th:nth-child(1) { width:26% }
 .activities th:nth-child(2) { width:10% }
-.activities th:nth-child(3) { width:17% }
-.activities th:nth-child(4) { width:10% }
-.activities th:nth-child(5) { width:11% }
-.activities th:nth-child(6) { width:12% }
-.activities th:nth-child(7) { width:268px }
+.activities th:nth-child(3) { width:16% }
+.activities th:nth-child(4) { width:9% }
+.activities th:nth-child(5) { width:10% }
+.activities th:nth-child(6) { width:11% }
+.activities th:nth-child(7) { width:278px }
 .activities td { padding:18px 8px; border-bottom:1px solid var(--rule); vertical-align:middle; overflow-wrap:anywhere }
 .activities :is(td,th):first-child { padding-left:24px }
-.activities tbody tr:hover { background:#fafcff }
+.activities tbody tr:is(:hover,:focus-within) { background:#f5f8ff }
+.activities .date-cell .sub,.activities .published-cell { font-variant-numeric:tabular-nums }
 .activity-title { text-align:left; font-size:15px; font-weight:600; overflow-wrap:anywhere; max-width:100% }
 .activity-title:hover { color:var(--blue) }
 .location,.sub { color:var(--soft); font-size:13px; margin-top:4px; display:block }
@@ -110,10 +111,12 @@
 progress::-webkit-progress-bar { background:#e9eef6 }
 progress::-webkit-progress-value { background:#4575e3 }
 progress::-moz-progress-bar { background:#4575e3 }
-.operations button { color:var(--blue); padding:7px 0; margin-right:12px; font-weight:500 }
-.operations button:last-child { margin-right:0 }
+.row-actions { display:flex; flex-wrap:wrap; column-gap:4px; row-gap:2px }
+.operations button { color:var(--blue); padding:6px 3px; border-radius:5px; font-weight:550; white-space:nowrap }
 .workspace .danger-link { color:#bd3646 }
-.operations button:hover,.danger-link:hover { text-decoration:underline }
+.operations button:hover { background:#e9f0ff }
+.operations .danger-link:hover { background:#fff0f2 }
+.operations button:focus-visible { outline-offset:0 }
 .pagination { padding:16px 24px; gap:14px; font-size:13px; color:var(--soft) }
 .pagination span:first-child { margin-right:auto }
 .pagination .square { border-color:var(--border) }
@@ -185,14 +188,19 @@ progress::-moz-progress-bar { background:#4575e3 }
 .enroll h2 { margin:0 0 6px }
 .enroll p { color:var(--soft); font-size:14px }
 .enroll .btn { margin-top:14px; width:fit-content; padding:0 25px; height:44px }
-.compact .poster-top { padding:24px 32px 32px }
-.compact .poster-top h1 { font-size:25px }
-.compact .poster-tag { margin-top:22px }
-.compact .poster-body { padding:24px 32px; font-size:14px }
-.signup-form label { margin:14px 0 }
-.signup-form .solid,.signup-form input { width:100%; height:46px }
-.signup-form .solid { margin-top:18px }
-.return-link { display:block; width:fit-content; margin:20px auto 0; font-size:14px }
+.compact .poster-top { padding:20px 30px 24px; background:linear-gradient(115deg,#153782,#2455c7) }
+.compact .poster-top h1 { font-size:26px; max-width:none }
+.compact .poster-tag { margin:12px 0 4px }
+.compact .poster-body { padding:20px 30px; font-size:14px }
+.compact .poster-info { gap:8px; padding:0 0 14px }
+.compact .poster-info div { gap:8px }
+.signup-form h2 { font-size:17px; margin:14px 0 8px }
+.signup-form label { margin:8px 0; gap:4px }
+.signup-form .solid,.signup-form input { width:100%; min-height:44px }
+.signup-form .solid { margin-top:13px }
+.signup-form .muted { line-height:1.5 }
+.signup-form .form-feedback { color:#9b2337; background:#fff0f3; padding:8px 10px; margin-top:8px; border-radius:6px; line-height:1.5 }
+.return-link { display:flex; align-items:center; justify-content:center; min-height:44px; width:fit-content; margin:6px auto 0; font-size:14px }
 .success,.gate { text-align:center; padding:36px 0 12px }
 .success svg,.gate svg { color:var(--blue) }
 .success h2 { margin:8px 0 }
@@ -205,8 +213,8 @@ progress::-moz-progress-bar { background:#4575e3 }
   .more-filters { gap:9px }
   .more-filters select { min-width:95px }
   .activities :is(td,th):first-child { padding-left:16px }
-  .activities th:nth-child(7) { width:248px }
-  .operations button { margin-right:8px }
+  .activities th:nth-child(7) { width:260px }
+  .row-actions { column-gap:2px }
 }
 @media (max-width:990px) {
   .filters { flex-wrap:wrap }
@@ -232,6 +240,7 @@ progress::-moz-progress-bar { background:#4575e3 }
   .exit span { font-size:12px }
   .page-head { padding:24px 0 18px }
   .page-head h1 { font-size:23px }
+  .page-title p { display:none }
   .page-head .btn { font-size:14px; height:38px; padding:0 14px }
   .list-surface { border-radius:10px }
   .filters { gap:9px; border-bottom:1px solid var(--rule) }
@@ -254,7 +263,8 @@ progress::-moz-progress-bar { background:#4575e3 }
   .count-cell { grid-area:3 / 2; text-align:right }
   .count-cell progress { display:none }
   .activities .operations { grid-area:4 / 1 / 5 / -1; border-top:1px solid var(--rule); margin-top:5px; text-align:right; font-size:14px }
-  .operations button { padding:10px 0; margin-right:clamp(9px, 4vw, 24px) }
+  .row-actions { justify-content:flex-end }
+  .operations button { min-height:40px; padding:8px 7px }
   .mobile-only { display:inline }
   .sub { display:inline; margin-left:5px }
   .empty { min-height:360px }
@@ -279,14 +289,20 @@ progress::-moz-progress-bar { background:#4575e3 }
   .sheet-head h2 { font-size:18px }
   .event-view { padding:0; background:white }
   .poster { box-shadow:none; border-radius:0 }
-  .poster-top,.compact .poster-top { padding:22px 22px 54px }
+  .poster-top { padding:22px 22px 54px }
+  .compact .poster-top { padding:12px 18px 15px }
+  .compact .poster-brand { font-size:12px; gap:6px }
+  .compact .poster-brand svg { width:19px; height:19px }
   .poster-top h1,.compact .poster-top h1 { font-size:clamp(22px,6.4vw,27px); max-width:100% }
   .poster-tag { margin-top:26px }
   .poster-top img {
     width:min(44%,170px); right:-1%; bottom:-4px; opacity:.68;
     mask-image:linear-gradient(to top,#000 0%,#000d 24%,#0002 48%,transparent 72%);
   }
-  .poster-body,.compact .poster-body { padding:22px; font-size:14px }
+  .poster-body { padding:22px; font-size:14px }
+  .compact .poster-body { padding:12px 18px max(12px, env(safe-area-inset-bottom, 0px)); font-size:14px }
+  .compact .poster-info { padding-bottom:12px }
+  .signup-form .solid { margin-top:11px }
   .enroll { flex-direction:column; text-align:center; gap:16px }
   .enroll .btn { margin:14px auto 0; width:100% }
   .enroll > div { width:100% }

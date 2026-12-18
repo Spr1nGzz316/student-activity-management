@@ -1,11 +1,13 @@
 <script setup>
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { QrcodeSvg } from 'qrcode.vue'
 import { dateTime, describe, enableCheckin, stopCheckin, period } from './activities.js'
 import { labels, locate, useCheckin } from './checkin.js'
 import RegistrationRoster from './RegistrationRoster.vue'
 import Sheet from './Sheet.vue'
 import Icon from './Icon.vue'
+import VersionConflict from './VersionConflict.vue'
+import { CHECKIN_CONFLICT, checkinFields, compare, reapply } from './editVersions.js'
 
 // 普通首页和旧管理员书签由同一组件服务；进入可编辑签到表单后才探测账号权限。
 const mapContext = ['/', '/admin/map-pilot'].includes(location.pathname)
@@ -30,26 +32,92 @@ const running = computed(() => ['SCHEDULED', 'OPEN'].includes(data.value?.state)
 const canConfigure = computed(() => data.value && data.value.endTime > data.value.serverTime)
 const display = '/activities/' + props.event.id + '/checkin/display'
 const minute = value => value.slice(0, 16)
+const entered = shallowRef(null) // 打开表单时读到的版本，不能跟着轮询替换
+const stopSnapshot = shallowRef(null)
+const conflict = ref('')
+const latest = shallowRef(null)
+const latestError = ref('')
+const readingLatest = ref(false)
+const versionNotice = ref('')
+const versions = snapshot => ({ version: snapshot?.settingVersion, activityVersion: snapshot?.activityVersion })
+const formFor = snapshot => {
+  const saved = snapshot.setting
+  return {
+    opensAt: minute(saved && saved.opensAt < snapshot.endTime ? saved.opensAt : snapshot.startTime),
+    closesAt: minute(saved && saved.closesAt < snapshot.endTime ? saved.closesAt : snapshot.endTime),
+    latitude: saved?.latitude ?? '', longitude: saved?.longitude ?? '',
+    radiusMeters: saved?.radiusMeters ?? 100, refreshIntervalSeconds: saved?.refreshIntervalSeconds ?? 30
+  }
+}
+const comparison = computed(() => {
+  const base = conflict.value === 'stop' ? stopSnapshot.value : entered.value
+  if (!base || !latest.value) return []
+  // 有已保存设置时，读回其原始时间，而不是把表单用于编辑的默认范围当作后台值。
+  const latestForm = latest.value.setting ?? formFor(latest.value)
+  const adjustTime = (key, value) => key.endsWith('At') ? dateTime(value) : value
+  const baseForm = conflict.value === 'stop' && base.setting ? base.setting : formFor(base)
+  return compare(checkinFields, baseForm, conflict.value === 'stop' ? baseForm : draft.value,
+    latestForm, adjustTime).filter(r => r.mine || r.theirs)
+})
+const latestNote = computed(() => latest.value ? '最新状态：' + labels[latest.value.state] +
+  '；活动结束于 ' + dateTime(latest.value.endTime) +
+  (latest.value.setting ? '；签到截止于 ' + dateTime(latest.value.setting.closesAt) + '。' :
+    '；尚未保存签到设置，表中最新值为默认项。') : '')
+const stopNotNeeded = computed(() => latest.value && !['OPEN', 'SCHEDULED'].includes(latest.value.state))
+
+async function loadLatest() {
+  if (readingLatest.value || busy.value) return
+  readingLatest.value = true
+  latest.value = null
+  latestError.value = ''
+  try {
+    latest.value = await load(true) || null
+    if (!latest.value) latestError.value = '未能确认最新签到状态，请重新读取。'
+  } catch (e) {
+    latestError.value = e.status === 404 ? '活动已不存在或已删除，当前草稿不能保存。' : describe(e)
+  } finally {
+    readingLatest.value = false
+  }
+}
+
+function applyLatest() {
+  if (!latest.value || readingLatest.value || choosing.value || locating.value) return
+  if (conflict.value === 'stop') {
+    stopSnapshot.value = latest.value
+    confirming.value = !stopNotNeeded.value
+    versionNotice.value = confirming.value ? '已读取最新设置，请确认是否结束签到。' : '已读取最新状态，不需要再次结束签到。'
+  } else {
+    const next = reapply(checkinFields, formFor(entered.value), draft.value, formFor(latest.value))
+    if (next.latitude !== draft.value.latitude || next.longitude !== draft.value.longitude)
+      source.value = latest.value.setting ? '已保存的现场位置' : ''
+    draft.value = next
+    entered.value = latest.value
+    versionNotice.value = '你的改动已应用到最新表单，尚未保存。请核对后再保存。'
+  }
+  latest.value = null
+  latestError.value = conflict.value = ''
+}
 
 function edit() {
-  error.value = ''
+  error.value = versionNotice.value = conflict.value = ''
   confirming.value = false
-  const saved = data.value.setting
-  source.value = saved ? '已保存的现场位置' : ''
+  const current = data.value
+  source.value = current.setting ? '已保存的现场位置' : ''
   mapOpen.value = choosing.value = false
-  draft.value = {
-    opensAt: minute(saved && saved.opensAt < data.value.endTime ? saved.opensAt : data.value.startTime),
-    closesAt: minute(saved && saved.closesAt < data.value.endTime ? saved.closesAt : data.value.endTime),
-    latitude: saved?.latitude ?? '', longitude: saved?.longitude ?? '',
-    radiusMeters: saved?.radiusMeters ?? 100,
-    refreshIntervalSeconds: saved?.refreshIntervalSeconds ?? 30
-  }
+  draft.value = formFor(current)
+  entered.value = current
   hasDraft.value = true
+}
+function confirmStop() {
+  stopSnapshot.value = data.value
+  confirming.value = true
+  error.value = versionNotice.value = ''
 }
 function cancel() {
   if (!data.value.setting) return emit('close')
   hasDraft.value = false
-  error.value = ''
+  error.value = versionNotice.value = conflict.value = ''
+  latest.value = null
 }
 function returnFromRecords() {
   load()
@@ -79,7 +147,7 @@ function choose({ latitude, longitude }, label) {
   source.value = label
 }
 async function save(stop = false) {
-  if (busy.value || locating.value || choosing.value || failure.value) return
+  if (busy.value || locating.value || choosing.value || failure.value || conflict.value) return
   error.value = ''
   if (!stop) {
     const { opensAt, closesAt } = draft.value
@@ -92,10 +160,19 @@ async function save(stop = false) {
   }
   busy.value = true
   try {
-    await change(() => stop ? stopCheckin(props.event.id) : enableCheckin(props.event.id, draft.value))
+    const initial = versions(stop ? stopSnapshot.value : entered.value)
+    await change(() => stop ? stopCheckin(props.event.id, initial) :
+      enableCheckin(props.event.id, { ...draft.value, ...initial }))
     hasDraft.value = confirming.value = false
+    versionNotice.value = ''
   } catch (e) {
-    error.value = describe(e)
+    if (e.code === CHECKIN_CONFLICT || (e.status === 404 && !stop)) {
+      conflict.value = stop ? 'stop' : 'draft'
+      confirming.value = false
+      latest.value = null
+      versionNotice.value = ''
+      latestError.value = e.status === 404 ? '活动已不存在或已删除，当前草稿不能保存。' : ''
+    } else error.value = describe(e)
   } finally {
     busy.value = false
   }
@@ -104,7 +181,7 @@ async function save(stop = false) {
 
 <template>
   <!-- 仅切换弹窗内容，返回时保留本次编辑，关闭管理窗口后丢弃草稿。 -->
-  <RegistrationRoster v-if="viewingRecords" :activity="event" attendance @close="returnFromRecords"/>
+  <RegistrationRoster v-if="viewingRecords" :activity="event" attendance @updated="load()" @close="returnFromRecords"/>
   <Sheet v-else title="签到管理" wide :busy="busy" @close="emit('close')">
     <div class="sheet-body">
       <div class="title-line">
@@ -121,6 +198,12 @@ async function save(stop = false) {
           <span>已签到 <b>{{ data.checkedInCount }}</b> / {{ data.registeredCount }} 人</span>
           <button class="link" @click="viewingRecords = true; confirming = false" :disabled="busy || locating || choosing">查看签到记录 <Icon name="right" :size="15"/></button>
         </div>
+        <VersionConflict v-if="conflict" :title="conflict === 'stop' ? '签到设置已变化，本次未结束签到' : '签到设置或活动已被修改，未保存本次草稿'"
+                         :rows="comparison" :latest="!!latest" :loading="readingLatest" :note="latestNote"
+                         :decision-note="conflict === 'stop' ? '核对最新状态。本步骤不会再次提交结束操作。' : undefined"
+                         :next-label="conflict === 'stop' ? (stopNotNeeded ? '使用最新状态' : '按最新设置继续确认') : undefined"
+                         :locked="busy || locating || choosing" :error="latestError" @load="loadLatest" @reapply="applyLatest"/>
+        <p v-if="versionNotice" class="hint" role="status">{{ versionNotice }}</p>
         <p v-if="hasDraft && !canConfigure" class="hint">活动已结束，草稿仍保留。恢复活动后可继续修改。</p>
         <form v-if="hasDraft && canConfigure" id="checkin-form" class="edit-grid" @submit.prevent="save()">
           <div class="start-field">
@@ -182,7 +265,7 @@ async function save(stop = false) {
     <div class="sheet-foot" v-if="canConfigure">
       <template v-if="hasDraft">
         <button class="btn outline" :disabled="busy || locating" @click="cancel">取消</button>
-        <button type="submit" form="checkin-form" class="btn solid" :disabled="busy || locating || choosing || !!failure">
+        <button type="submit" form="checkin-form" class="btn solid" :disabled="busy || locating || choosing || !!failure || !!conflict">
           {{ busy ? '正在保存…' : running ? '保存修改' : '开启签到' }}
         </button>
       </template>
@@ -191,9 +274,9 @@ async function save(stop = false) {
         <button class="btn danger" :disabled="busy || !!failure" @click="save(true)">确认结束</button>
       </template>
       <template v-else>
-        <button class="btn outline" v-if="running" @click="edit">修改设置</button>
-        <button class="btn danger" v-if="running" :disabled="!!failure" @click="confirming = true">结束签到</button>
-        <button class="btn solid" v-else @click="edit">重新设置签到</button>
+        <button class="btn outline" v-if="running" :disabled="!!conflict" @click="edit">修改设置</button>
+        <button class="btn danger" v-if="running" :disabled="!!failure || !!conflict" @click="confirmStop">结束签到</button>
+        <button class="btn solid" v-else :disabled="!!conflict" @click="edit">重新设置签到</button>
       </template>
     </div>
   </Sheet>

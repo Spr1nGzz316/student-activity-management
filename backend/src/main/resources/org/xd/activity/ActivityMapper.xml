@@ -14,11 +14,17 @@
         a.start_time, a.end_time, a.location, a.registration_deadline, a.capacity,
         a.live_url, a.public_code, a.published_at, a.page_expires_at,
         (SELECT COUNT(*) FROM registration r WHERE r.activity_id=a.id) AS registered_count,
-        <include refid="status"/> AS status
+        <include refid="status"/> AS status, a.version, a.demo_scenario
     </sql>
 
     <sql id="filters">
         WHERE a.deleted_at IS NULL
+        <choose>
+            <when test="owner != null">
+                AND (a.demo_scenario IS NULL OR a.administrator_id = (SELECT id FROM administrator WHERE username=#{owner}))
+            </when>
+            <otherwise>AND a.demo_scenario IS NULL</otherwise>
+        </choose>
         <if test="q.keyword != null and q.keyword != ''">
             AND LOCATE(#{q.keyword}, a.name) > 0
         </if>
@@ -64,7 +70,7 @@
     </select>
     <select id="participants" resultType="org.xd.activity.Activity$Participant">
         SELECT r.id, participant_name, CONCAT(LEFT(phone, 3), '****', RIGHT(phone, 4)) AS masked_phone,
-               college, registered_at, c.checked_in_at
+               college, registered_at, c.checked_in_at, c.checkin_method, r.self_checkin_blocked, r.checkin_version
         <include refid="participantFilters"/>
         ORDER BY registered_at DESC, r.id DESC LIMIT #{size} OFFSET #{offset}
     </select>

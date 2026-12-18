@@ -33,11 +33,11 @@ class CheckinServiceIT {
     private String code;
     private final String phone = "13900001001";
     private final String session = "扫码人";
-    private final Setting setting = new Setting(start, start.plusHours(1), 34d, 108d, 100, true, null);
+    private final Setting setting = new Setting(start, start.plusHours(1), 34d, 108d, 100, true, null, 0);
 
     private long create() {
         var form = new Activity.Form("签到验收", activities.types().get(0).id(), "讲座", start.plusMinutes(5),
-                start.plusHours(2), "G324", start.plusMinutes(5), 20, null, null, List.of());
+                start.plusHours(2), "G324", start.plusMinutes(5), 20, null, null, List.of(), null);
         return activities.create("admin", form, List.of()).activity().id();
     }
 
@@ -45,9 +45,32 @@ class CheckinServiceIT {
     void prepare() {
         service = new CheckinService(activities, mapper, clock);
         id = create();
-        code = activities.publish(id, null).activity().publicCode();
+        code = publish(id).activity().publicCode();
         activities.register(code, new Activity.Registration("同学甲", phone, "软件学院"));
         activities.register(code, new Activity.Registration("同学乙", "13900001002", "通信学院"));
+    }
+
+    private long version(long activityId) {
+        return activities.detail(activityId).activity().version();
+    }
+
+    private Activity.Detail publish(long activityId) {
+        return activities.publish(activityId, new Activity.Publication(null, version(activityId)));
+    }
+
+    private static Activity.Form withVersion(Activity.Form f, long version) {
+        return new Activity.Form(f.name(), f.typeId(), f.description(), f.startTime(), f.endTime(), f.location(),
+                f.registrationDeadline(), f.capacity(), f.liveUrl(), f.pageExpiresAt(), f.removeAttachmentIds(), version);
+    }
+
+    private Dashboard enable(long activityId, Setting s) {
+        var existing = mapper.setting(activityId);
+        return service.enable(activityId, new SettingForm(s.opensAt(), s.closesAt(), s.latitude(), s.longitude(),
+                s.radiusMeters(), s.refreshIntervalSeconds(), existing == null ? 0L : existing.version(), version(activityId)));
+    }
+
+    private Dashboard stop(long activityId) {
+        return service.stop(activityId, new SettingVersion(mapper.setting(activityId).version(), version(activityId)));
     }
 
     private Pass scan(Dashboard screen) {
@@ -66,18 +89,18 @@ class CheckinServiceIT {
     void requiresPublicationAndValidTimesAndRange() {
         long unpublished = create();
         rejects(409, () -> service.dashboard(unpublished));
-        rejects(409, () -> service.enable(unpublished, setting));
+        rejects(409, () -> enable(unpublished, setting));
         assertEquals(State.UNSET, service.dashboard(id).state());
         assertNull(service.dashboard(id).qr());
         rejects(409, () -> service.scan(code, new Scan("fake"), session));
         for (var wrong : List.of(
-                new Setting(start, start, 34d, 108d, 10, true, null),
-                new Setting(start.minusHours(2), start.minusHours(1), 34d, 108d, 10, true, null),
-                new Setting(start, start.plusHours(3), 34d, 108d, 10, true, null),
-                new Setting(start, start.plusMinutes(15), -93d, 108d, 10, true, null),
-                new Setting(start, start.plusMinutes(15), 34d, 182d, 10, true, null),
-                new Setting(start, start.plusMinutes(15), 34d, 108d, 0, true, null))) {
-            rejects(400, () -> service.enable(id, wrong));
+                new Setting(start, start, 34d, 108d, 10, true, null, 0),
+                new Setting(start.minusHours(2), start.minusHours(1), 34d, 108d, 10, true, null, 0),
+                new Setting(start, start.plusHours(3), 34d, 108d, 10, true, null, 0),
+                new Setting(start, start.plusMinutes(15), -93d, 108d, 10, true, null, 0),
+                new Setting(start, start.plusMinutes(15), 34d, 182d, 10, true, null, 0),
+                new Setting(start, start.plusMinutes(15), 34d, 108d, 0, true, null, 0))) {
+            rejects(400, () -> enable(id, wrong));
         }
         assertEquals(State.UNSET, service.dashboard(id).state());
     }
@@ -85,7 +108,7 @@ class CheckinServiceIT {
     @Test
     void scheduledWindowIsHalfOpenAndCanEndBeforeThePass() {
         time = start.minusSeconds(1);
-        assertEquals(State.SCHEDULED, service.enable(id, setting).state());
+        assertEquals(State.SCHEDULED, enable(id, setting).state());
         assertNull(service.dashboard(id).qr());
         rejects(409, () -> service.scan(code, new Scan("fake"), session));
         time = start;
@@ -102,11 +125,11 @@ class CheckinServiceIT {
 
     @Test
     void shorteningTheActivityAlsoShortensTheScreenAndSubmissionWindow() {
-        service.enable(id, setting);
+        enable(id, setting);
         var earlier = start.plusMinutes(20);
         var form = new Activity.Form("已调整时间的活动", activities.types().get(0).id(), "讲座",
-                start.plusMinutes(5), earlier, "G324", start, 20, null, null, List.of());
-        activities.edit(id, form, List.of());
+                start.plusMinutes(5), earlier, "G324", start, 20, null, null, List.of(), null);
+        activities.edit(id, withVersion(form, version(id)), List.of());
         time = earlier.minusSeconds(10);
         var screen = service.dashboard(id);
         assertEquals(earlier, screen.endTime());
@@ -121,14 +144,14 @@ class CheckinServiceIT {
 
     private void reschedule(LocalDateTime end) {
         var form = new Activity.Form("活动改期", activities.types().get(0).id(), "讲座",
-                start.minusHours(2), end, "G324", start.minusHours(3), 20, null, null, List.of());
-        activities.edit(id, form, List.of());
+                start.minusHours(2), end, "G324", start.minusHours(3), 20, null, null, List.of(), null);
+        activities.edit(id, withVersion(form, version(id)), List.of());
     }
 
     @Test
     void extendingAfterEarlyEndRequiresExplicitReopeningWithFreshCredentials() {
-        var open = new Setting(start.minusHours(1), start.plusHours(1), 34d, 108d, 100, true, 120);
-        var screen = service.enable(id, open);
+        var open = new Setting(start.minusHours(1), start.plusHours(1), 34d, 108d, 100, true, 120, 0);
+        var screen = enable(id, open);
         var unused = scan(screen);
         service.submit(code, entry(scan(screen)), session);
         var other = new Submission(unused.token(), "13900001002", 34d, 108d);
@@ -141,7 +164,7 @@ class CheckinServiceIT {
         rejects(409, () -> service.submit(code, other, session));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM checkin_token WHERE activity_id=? AND used_at IS NULL",
                 Integer.class, id));
-        var reopened = service.enable(id, open);
+        var reopened = enable(id, open);
         assertEquals(1, reopened.checkedInCount());
         assertNotEquals(screen.qr().code(), reopened.qr().code());
         rejects(410, () -> scan(screen));
@@ -151,15 +174,15 @@ class CheckinServiceIT {
 
     @Test
     void extensionCannotUndoShorterDeadlineOrRestoreAnImpossibleWindow() {
-        service.enable(id, setting);
+        enable(id, setting);
         var earlier = start.plusMinutes(10);
         reschedule(earlier);
         reschedule(start.plusHours(2));
         assertEquals(earlier, service.dashboard(id).setting().closesAt());
         time = earlier;
         assertEquals(State.ENDED, service.dashboard(id).state());
-        var later = new Setting(start.plusMinutes(30), start.plusHours(1), 34d, 108d, 100, true, 60);
-        assertEquals(State.SCHEDULED, service.enable(id, later).state());
+        var later = new Setting(start.plusMinutes(30), start.plusHours(1), 34d, 108d, 100, true, 60, 0);
+        assertEquals(State.SCHEDULED, enable(id, later).state());
         reschedule(start.plusMinutes(20));
         reschedule(start.plusHours(2));
         assertEquals(State.STOPPED, service.dashboard(id).state());
@@ -168,8 +191,8 @@ class CheckinServiceIT {
     @ParameterizedTest
     @ValueSource(ints = {15, 30, 60, 120})
     void selectedIntervalIsSharedAndOnlyNaturalRotationKeepsIssuedPasses(int interval) {
-        var options = new Setting(start, start.plusHours(1), 34d, 108d, 100, true, interval);
-        var first = service.enable(id, options);
+        var options = new Setting(start, start.plusHours(1), 34d, 108d, 100, true, interval, 0);
+        var first = enable(id, options);
         assertEquals(interval, first.setting().refreshIntervalSeconds());
         assertEquals(start.plusSeconds(interval), first.qr().expiresAt());
         time = first.qr().expiresAt().minusSeconds(1);
@@ -185,7 +208,7 @@ class CheckinServiceIT {
         rejects(410, () -> service.submit(code, entry(pass), session));
         var unused = scan(second);
         int another = interval == 15 ? 120 : 15;
-        var changed = service.enable(id, new Setting(start, time.plusSeconds(4), 34d, 108d, 100, true, another));
+        var changed = enable(id, new Setting(start, time.plusSeconds(4), 34d, 108d, 100, true, another, 0));
         assertEquals(another, changed.setting().refreshIntervalSeconds());
         assertEquals(time.plusSeconds(4), changed.qr().expiresAt());
         assertEquals(1, changed.checkedInCount());
@@ -195,12 +218,12 @@ class CheckinServiceIT {
 
     @Test
     void missingIntervalDefaultsToThirtyAndInvalidChangesLeaveTheCodeAndPassIntact() {
-        var current = service.enable(id, setting);
+        var current = enable(id, setting);
         assertEquals(30, current.setting().refreshIntervalSeconds());
         var pass = scan(current);
         for (int invalid : new int[]{-15, 0, 1, 14, 16, 29, 31, 45, 61, 119, 121, Integer.MAX_VALUE}) {
-            var options = new Setting(start, setting.closesAt(), 34d, 108d, 100, true, invalid);
-            rejects(400, () -> service.enable(id, options));
+            var options = new Setting(start, setting.closesAt(), 34d, 108d, 100, true, invalid, 0);
+            rejects(400, () -> enable(id, options));
         }
         assertEquals(current.qr(), service.dashboard(id).qr());
         assertEquals(30, mapper.setting(id).refreshIntervalSeconds());
@@ -210,9 +233,9 @@ class CheckinServiceIT {
     @Test
     void refreshIntervalsAreIndependentForDifferentActivities() {
         long second = create();
-        var other = activities.publish(second, null);
-        var slow = service.enable(other.activity().id(), new Setting(start, setting.closesAt(), 34d, 108d, 100, true, 120));
-        var fast = service.enable(id, new Setting(start, setting.closesAt(), 34d, 108d, 100, true, 15));
+        var other = publish(second);
+        var slow = enable(other.activity().id(), new Setting(start, setting.closesAt(), 34d, 108d, 100, true, 120, 0));
+        var fast = enable(id, new Setting(start, setting.closesAt(), 34d, 108d, 100, true, 15, 0));
         time = start.plusSeconds(15);
         assertEquals(slow.qr(), service.dashboard(second).qr());
         assertNotEquals(fast.qr().code(), service.dashboard(id).qr().code());
@@ -220,7 +243,7 @@ class CheckinServiceIT {
 
     @Test
     void qrRotationDoesNotRevokeAnIssuedPassAndTwoMinutesIsTheExactCutoff() {
-        var screen = service.enable(id, setting);
+        var screen = enable(id, setting);
         Pass first = scan(screen);
         assertEquals(start.plusMinutes(2), first.expiresAt());
         time = start.plusSeconds(29);
@@ -235,12 +258,12 @@ class CheckinServiceIT {
 
     @Test
     void oneScanCannotBeReplayedInAnotherSessionOrAtAnotherActivity() {
-        var screen = service.enable(id, setting);
+        var screen = enable(id, setting);
         var pass = scan(screen);
         long other = create();
-        String otherCode = activities.publish(other, null).activity().publicCode();
+        String otherCode = publish(other).activity().publicCode();
         activities.register(otherCode, new Activity.Registration("同学甲", phone, "软件学院"));
-        service.enable(other, setting);
+        enable(other, setting);
         rejects(410, () -> service.scan(otherCode, new Scan(screen.qr().code()), session));
         rejects(410, () -> service.submit(otherCode, entry(pass), session));
         rejects(410, () -> service.submit(code, entry(pass), "其他浏览器"));
@@ -254,7 +277,7 @@ class CheckinServiceIT {
 
     @Test
     void failedValidationIsRetryableAndDuplicatesNeverOverwriteTheRecord() {
-        var screen = service.enable(id, setting);
+        var screen = enable(id, setting);
         var pass = scan(screen);
         for (Submission wrong : List.of(new Submission(pass.token(), "123", 34d, 108d),
                 new Submission(pass.token(), "13900001999", 34d, 108d),
@@ -281,17 +304,17 @@ class CheckinServiceIT {
 
     @Test
     void stoppingReopeningAndDeletingRevokeAccessButKeepCheckinHistory() {
-        var screen = service.enable(id, setting);
+        var screen = enable(id, setting);
         var pass = scan(screen);
         service.submit(code, entry(scan(screen)), session);
-        assertEquals(State.STOPPED, service.stop(id).state());
+        assertEquals(State.STOPPED, stop(id).state());
         rejects(409, () -> scan(screen));
         rejects(409, () -> service.submit(code, entry(pass), session));
-        var reopened = service.enable(id, setting);
+        var reopened = enable(id, setting);
         rejects(410, () -> scan(screen));
         rejects(410, () -> service.submit(code, entry(pass), session));
         var another = scan(reopened);
-        activities.delete(id);
+        activities.delete(id, version(id));
         rejects(404, () -> service.dashboard(id));
         rejects(404, () -> scan(reopened));
         rejects(404, () -> service.submit(code, entry(another), session));

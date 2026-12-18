@@ -1,30 +1,75 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
-import { saveActivity, describe } from './activities.js'
+import { computed, reactive, ref, shallowRef } from 'vue'
+import { saveActivity, getActivity, describe, dateTime } from './activities.js'
+import { ACTIVITY_CONFLICT, activityFields, compare, reapply } from './editVersions.js'
+import VersionConflict from './VersionConflict.vue'
 import Sheet from './Sheet.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps({ detail: Object, types: Array })
 const emit = defineEmits(['close', 'saved'])
-const original = props.detail?.activity
-const attachments = props.detail?.attachments || []
-const form = reactive({
-  name: original?.name || '',
-  typeId: original?.typeId || '',
-  description: original?.description || '',
-  location: original?.location || '',
-  startTime: original?.startTime || '',
-  endTime: original?.endTime || '',
-  registrationDeadline: original?.registrationDeadline || '',
-  capacity: original?.capacity ?? '',
-  liveUrl: original?.liveUrl || '',
-  pageExpiresAt: original?.pageExpiresAt || null,
-  removeAttachmentIds: []
+const base = shallowRef(props.detail ?? null)
+const original = computed(() => base.value?.activity)
+const attachments = computed(() => base.value?.attachments || [])
+const formFor = a => ({
+  name: a?.name || '', typeId: a?.typeId || '', description: a?.description || '', location: a?.location || '',
+  startTime: a?.startTime || '', endTime: a?.endTime || '', registrationDeadline: a?.registrationDeadline || '',
+  capacity: a?.capacity ?? '', liveUrl: a?.liveUrl || '', pageExpiresAt: a?.pageExpiresAt || null
 })
-const kept = computed(() => attachments.filter(a => !form.removeAttachmentIds.includes(a.id)))
+const form = reactive({ ...formFor(original.value), removeAttachmentIds: [] })
+const kept = computed(() => attachments.value.filter(a => !form.removeAttachmentIds.includes(a.id)))
 const files = ref([])
 const error = ref('')
 const busy = ref(false)
+const conflicting = ref(false)
+const reading = ref(false)
+const conflictReadError = ref('')
+const latest = shallowRef(null)
+const format = (key, value) => key === 'typeId' ? props.types.find(t => t.id === value)?.name || value :
+  key.endsWith('Time') || key.endsWith('At') || key === 'registrationDeadline' ? dateTime(value) : value
+const comparison = computed(() => {
+  if (!latest.value) return []
+  const labels = compare(activityFields, formFor(original.value), form, formFor(latest.value.activity), format)
+  labels.push({
+    label: '附件', draft: [...kept.value, ...files.value].map(f => f.name).join('、') || '无',
+    latest: latest.value.attachments.map(f => f.name).join('、') || '无',
+    mine: !!(form.removeAttachmentIds.length || files.value.length),
+    theirs: JSON.stringify(attachments.value) !== JSON.stringify(latest.value.attachments)
+  })
+  return labels.filter(r => r.mine || r.theirs)
+})
+const conflictNote = computed(() => latest.value ? '已读到后台最新值：' +
+  (latest.value.activity.publishedAt ? '已发布' : '未发布') + '，已报名 ' + latest.value.activity.registeredCount + ' 人。' :
+  '尚未读取后台最新值。')
+const notice = ref('')
+
+async function loadLatest() {
+  if (reading.value || !original.value) return
+  reading.value = true
+  latest.value = null
+  conflictReadError.value = ''
+  try {
+    latest.value = await getActivity(original.value.id)
+  } catch (e) {
+    conflictReadError.value = e.status === 404 ? '该活动已不存在或已删除，当前草稿不能保存。' : describe(e)
+  } finally {
+    reading.value = false
+  }
+}
+
+function applyLatest() {
+  if (!latest.value || reading.value) return
+  const snapshot = latest.value
+  const newAttachments = new Set(snapshot.attachments.map(f => f.id))
+  // 只重放原草稿用户明确选中的附件删除；保留仍在浏览器内存里的新增文件。
+  form.removeAttachmentIds = form.removeAttachmentIds.filter(id => newAttachments.has(id))
+  Object.assign(form, reapply(activityFields, formFor(original.value), form, formFor(snapshot.activity)))
+  base.value = snapshot
+  latest.value = null
+  conflicting.value = false
+  error.value = ''
+  notice.value = '你的改动已应用到最新表单，尚未保存。请核对后点击「保存修改」。'
+}
 
 function selectFiles(event) {
   error.value = ''
@@ -40,7 +85,7 @@ function selectFiles(event) {
 }
 
 async function save() {
-  if (busy.value) return
+  if (busy.value || conflicting.value) return
   error.value = ''
   if (!form.name.trim() || !form.description.trim() || !form.location.trim()) {
     error.value = '请填写完整的活动名称、简介和地点'
@@ -50,16 +95,23 @@ async function save() {
     error.value = '报名截止时间不能晚于活动开始时间'
   } else if (!Number.isInteger(form.capacity) || form.capacity < 1) {
     error.value = '人数上限必须为正整数'
-  } else if (original && original.registeredCount > form.capacity) {
-    error.value = '人数上限不能低于已报名的 ' + original.registeredCount + ' 人'
+  } else if (original.value && original.value.registeredCount > form.capacity) {
+    error.value = '人数上限不能低于已报名的 ' + original.value.registeredCount + ' 人'
+  } else if (kept.value.length + files.value.length > 4) {
+    error.value = '后台附件有更新。每场活动最多保留 4 个附件，请移除多余文件后重试。'
   }
   if (error.value) return
   busy.value = true
   try {
-    const detail = await saveActivity(original?.id, form, files.value)
+    const detail = await saveActivity(original.value?.id, { ...form, version: original.value?.version }, files.value)
     emit('saved', detail)
   } catch (e) {
-    error.value = describe(e)
+    if (e.code === ACTIVITY_CONFLICT || (original.value && e.status === 404)) {
+      conflicting.value = true
+      latest.value = null
+      notice.value = ''
+      conflictReadError.value = e.status === 404 ? '该活动已不存在或已删除，当前草稿不能保存。' : ''
+    } else error.value = describe(e)
   } finally {
     busy.value = false
   }
@@ -70,6 +122,10 @@ async function save() {
   <Sheet :title="original ? '编辑活动' : '创建活动'" :busy="busy" wide @close="emit('close')">
     <form class="sheet-form" @submit.prevent="save">
       <div class="sheet-body edit-grid">
+        <VersionConflict v-if="conflicting" title="这场活动已被修改，未保存本次草稿"
+                         :rows="comparison" :latest="!!latest" :loading="reading" :note="conflictNote"
+                         :error="conflictReadError" @load="loadLatest" @reapply="applyLatest"/>
+        <p v-if="notice" class="span2 muted" role="status">{{ notice }}</p>
         <label class="span2">活动名称
           <input v-model.trim="form.name" name="name" required autofocus maxlength="100" placeholder="填写对外展示的活动名称">
         </label>
@@ -130,7 +186,7 @@ async function save() {
           <span v-else>{{ original?.publishedAt ? '保存后会同步更新原宣传页' : '保存后活动为未发布状态' }}</span>
         </div>
         <button type="button" class="btn outline" :disabled="busy" @click="emit('close')">取消</button>
-        <button type="submit" class="btn solid" :disabled="busy">{{ busy ? '保存中…' : original ? '保存修改' : '保存活动' }}</button>
+        <button type="submit" class="btn solid" :disabled="busy || conflicting">{{ busy ? '保存中…' : original ? '保存修改' : '保存活动' }}</button>
       </div>
     </form>
   </Sheet>

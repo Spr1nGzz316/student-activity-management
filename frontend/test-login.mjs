@@ -38,7 +38,7 @@ try {
   await page.reload()
   await page.getByText('管理工作台').waitFor()
   console.log('PASS login, profile, reload')
-  await page.getByText('退出登录').click()
+  await page.getByRole('button', { name: '退出登录', exact: true }).click()
   await page.locator('#username').waitFor()
   assert.equal((await me()).status(), 401)
   await page.context().addCookies(cookies)

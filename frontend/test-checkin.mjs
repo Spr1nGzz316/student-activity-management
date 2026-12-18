@@ -68,6 +68,14 @@ async function decode(page) {
   return new URL(parsed.data)
 }
 let url, display
+async function cleanup() {
+  const existing = await desktop.request.get(url)
+  if (existing.status() === 404) return
+  assert.equal(existing.status(), 200)
+  const activity = (await existing.json()).activity
+  assert.equal(activity.name, title, '仅清理本轮活动')
+  await write(desktop, 'DELETE', url, { version: activity.version }, 204)
+}
 try {
   await desktop.goto(base)
   await desktop.fill('#username', 'admin')
@@ -79,11 +87,12 @@ try {
     name: title, typeId: types[0].id, description: '扫码签到验收', location: '南校区 · G324 教室',
     startTime: local(60), endTime: local(150), registrationDeadline: local(40), capacity: 20
   }, 201)
-  const id = (await create.json()).activity.id
+  const created = (await create.json()).activity
+  const { id } = created
   url = api + '/' + id
   const manager = url + '/checkin'
   assert.equal((await desktop.request.get(manager)).status(), 409)
-  const published = await write(desktop, 'POST', url + '/publish', {}, 200)
+  const published = await write(desktop, 'POST', url + '/publish', { version: created.version }, 200)
   const code = (await published.json()).activity.publicCode
   const event = base + '/api/public/activities/' + code
   const submit = event + '/checkin'
@@ -321,7 +330,8 @@ try {
   assert.equal(remaining.length, 1)
   const lastPhone = phones.find(number => number.endsWith(remaining[0].maskedPhone.slice(-4)))
   assert.ok(lastPhone)
-  const reschedule = minutes => write(desktop, 'PUT', url, {
+  const reschedule = async minutes => write(desktop, 'PUT', url, {
+    version: (await (await desktop.request.get(url)).json()).activity.version,
     name: title, typeId: types[0].id, description: '改期验收', location: '南校区 · G324 教室',
     startTime: local(-60), endTime: local(minutes), registrationDeadline: local(-70), capacity: 20
   }, 200)
@@ -333,14 +343,15 @@ try {
   assert.equal(closed.qr, null)
   await write(other, 'POST', scan, { code: old }, 409)
   assert.equal(await use(pending, lastPhone), 409)
-  const openedAgain = await (await write(desktop, 'PUT', manager, closed.setting, 200)).json()
+  const openedAgain = await (await write(desktop, 'PUT', manager, { ...closed.setting,
+    version: closed.settingVersion, activityVersion: closed.activityVersion }, 200)).json()
   assert.equal(openedAgain.checkedInCount, 3)
   await write(other, 'POST', scan, { code: old }, 410)
   assert.equal(await use(pending, lastPhone), 410)
   assert.equal(await use(await issue(), lastPhone), 201)
   assert.equal((await dashboard()).checkedInCount, 4)
   console.log('PASS 活动改期不会自动重开；手动重开拒绝旧码、旧凭证，保留记录且新码可签')
-  await write(desktop, 'DELETE', url, undefined, 204)
+  await cleanup()
   url = null
   await write(other, 'POST', scan, { code: latest.hash.slice(1) }, 404)
   assert.deepEqual(errors, [])
@@ -353,7 +364,7 @@ try {
   throw e
 } finally {
   try {
-    if (url) await write(desktop, 'DELETE', url, undefined, 204)
+    if (url) await cleanup()
   } finally {
     await browser.close()
   }

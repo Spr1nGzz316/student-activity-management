@@ -26,30 +26,30 @@ public class ActivityController {
     }
 
     @GetMapping
-    public Page list(@RequestParam(defaultValue = "") String keyword,
+    public Page list(Principal user, @RequestParam(defaultValue = "") String keyword,
                      @RequestParam(required = false) Long typeId,
                      @RequestParam(required = false) Status status,
                      @RequestParam(required = false) LocalDate from,
                      @RequestParam(required = false) LocalDate to,
                      @RequestParam(defaultValue = "1") int page) {
-        return service.search(new Search(keyword.strip(), typeId, status, from, to, page));
+        return service.search(new Search(keyword.strip(), typeId, status, from, to, page), user.getName());
     }
 
     @GetMapping("/{id}")
-    public Detail detail(@PathVariable long id) {
-        return service.detail(id);
+    public Detail detail(Principal user, @PathVariable long id) {
+        return service.managedDetail(id, user.getName());
     }
 
     @GetMapping("/{id}/registrations")
-    public Roster registrations(@PathVariable long id, @RequestParam(defaultValue = "1") int page,
+    public Roster registrations(Principal user, @PathVariable long id, @RequestParam(defaultValue = "1") int page,
                                 @RequestParam(required = false) Boolean checkedIn) {
-        return service.roster(id, "", page, checkedIn);
+        return service.managedRoster(id, user.getName(), "", page, checkedIn);
     }
 
     // 关键词可能是完整手机号，放在请求体中，避免写到 URL 和访问日志。
     @PostMapping("/{id}/registrations/search")
-    public Roster searchRegistrations(@PathVariable long id, @RequestBody RosterQuery query) {
-        return service.roster(id, query.keyword(), query.page() == null ? 1 : query.page(), query.checkedIn());
+    public Roster searchRegistrations(Principal user, @PathVariable long id, @RequestBody RosterQuery query) {
+        return service.managedRoster(id, user.getName(), query.keyword(), query.page() == null ? 1 : query.page(), query.checkedIn());
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -77,18 +77,18 @@ public class ActivityController {
     }
 
     @PostMapping("/{id}/publish")
-    public Detail publish(@PathVariable long id, @RequestBody(required = false) Publication options) {
+    public Detail publish(@PathVariable long id, @RequestBody Publication options) {
         return service.publish(id, options);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable long id) {
-        service.delete(id);
+    public void delete(@PathVariable long id, @RequestBody VersionRequest version) {
+        service.delete(id, version.version());
     }
 
     @GetMapping("/{id}/attachments/{fileId}")
-    public ResponseEntity<FileSystemResource> download(@PathVariable long id, @PathVariable long fileId) {
-        return files.download(service.detail(id), fileId);
+    public ResponseEntity<FileSystemResource> download(Principal user, @PathVariable long id, @PathVariable long fileId) {
+        return files.download(service.managedDetail(id, user.getName()), fileId);
     }
 }
