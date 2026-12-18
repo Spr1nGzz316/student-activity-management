@@ -33,7 +33,7 @@ let providerStatus=200, failConvert=false, failBoot=false, failMap=false, pilotA
 let probes=0
 const requests=[]
 const event={
- id:1, name:'地图独立搜索验收', location:'南校区', typeName:'讲座', publicCode:'mock-map-pilot',
+ id:1, version:2, name:'地图独立搜索验收', location:'南校区', typeName:'讲座', publicCode:'mock-map-pilot',
  startTime:'2027-01-01T10:00:00',endTime:'2027-01-01T11:00:00',publishedAt:'2026-12-10T10:00:00',
  registrationDeadline:'2026-12-31T12:00:00',registeredCount:0,capacity:10,status:'OPEN'
 }
@@ -85,10 +85,13 @@ const server=createServer(async (req,res)=>{
   if (/^\/api\/activities\/\d+\/checkin$/.test(path)){
     if (req.method==='PUT'){
       const body=await Array.fromAsync(req)
-      saved=JSON.parse(Buffer.concat(body).toString())
+      const {version, activityVersion, ...fields}=JSON.parse(Buffer.concat(body).toString())
+      assert.equal(version,1+saves)
+      assert.equal(activityVersion,event.version)
+      saved=fields
       saves++
     }
-    return send(200,{...event, setting:saved,serverTime:'2026-12-16T12:00:00',
+    return send(200,{...event, setting:{...saved,version:1+saves}, settingVersion:1+saves, activityVersion:event.version, serverTime:'2026-12-16T12:00:00',
       checkedInCount:0,registeredCount:0,state:'SCHEDULED'})
   }
   if (path.startsWith('/api/'))return send(200,{activity:event,attachments:[]})

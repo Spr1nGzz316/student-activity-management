@@ -175,7 +175,8 @@ try {
   await live.goto(link + '/display?entry=register')
   await live.getByRole('heading', { name: '扫码报名' }).waitFor()
   console.log('PASS two share modes, downloaded PNG scans, mobile dialog, projector and public access')
-  assert.equal((await admin.request.post(url + '/publish', { headers: await token(admin) })).status(), 409)
+  const latestVersion = async () => (await (await admin.request.get(url)).json()).activity.version
+  assert.equal((await admin.request.post(url + '/publish', { headers: await token(admin), data: { version: await latestVersion() } })).status(), 409)
   await button(dialog, '关闭').click()
   console.log('PASS create, file, publish, duplicate publish, CSRF and anonymous access')
 
@@ -230,9 +231,10 @@ try {
   const last = await Promise.all([signup(phone, '13900001002'), signup(other, '13900001003')])
   assert.deepEqual(last.map(r => r.status()).sort(), [201, 409])
   assert.match((await last.find(r => r.status() === 409).json()).message, /已满/)
-  const edited = { ...draft.activity, name: title + '（时间调整）', capacity: 1 }
+  const edited = { ...draft.activity, version: await latestVersion(), name: title + '（时间调整）', capacity: 1 }
   const before = await admin.request.put(url, { data: edited, headers: await token(admin) })
   assert.equal(before.status(), 409)
+  assert.match((await before.json()).message, /人数上限不能低于/)
   await live.getByRole('heading', { name: '报名人数已满' }).waitFor()
   assert.equal(await live.locator('svg[aria-label="报名二维码"]').count(), 0)
   assert.doesNotMatch(await live.locator('main').innerText(), /测试同学|验收同学|1390000|139\*{4}/)
@@ -331,8 +333,14 @@ try {
 } finally {
   try {
     if (url) {
-      const cleanup = await admin.request.delete(url, { headers: await token(admin) })
-      assert.ok([204, 404].includes(cleanup.status()), '请检查本轮测试活动的清理结果')
+      const existing = await admin.request.get(url)
+      if (existing.status() !== 404) {
+        assert.equal(existing.status(), 200)
+        const activity = (await existing.json()).activity
+        assert.ok(activity.name.includes(tag), '仅清理本轮活动')
+        const cleanup = await admin.request.delete(url, { headers: await token(admin), data: { version: activity.version } })
+        assert.equal(cleanup.status(), 204, '请检查本轮测试活动的清理结果')
+      }
     }
   } finally {
     await browser.close()

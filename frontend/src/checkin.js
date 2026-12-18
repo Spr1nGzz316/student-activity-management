@@ -83,6 +83,7 @@ export function useCheckin(id) {
     if (expires) next = Math.min(next, Math.max(now + retryMs, expires))
     if (data.state === 'SCHEDULED') next = Math.min(next, deadline(data.setting.opensAt, data.serverTime, requestedAt))
     seconds.value = remaining(now)
+    return true
   }
   function cancelRead() {
     const read = pendingRead
@@ -91,7 +92,7 @@ export function useCheckin(id) {
     clearTimeout(read.timeout)
     read.controller.abort()
   }
-  async function read(force = false) {
+  async function read(force = false, strict = false) {
     if (writing || (pendingRead && !force)) return
     const request = ++version
     cancelRead()
@@ -105,19 +106,20 @@ export function useCheckin(id) {
     }, timeoutMs)
     try {
       const data = await getCheckin(id, current.controller.signal)
-      if (request === version) update(data, current.startedAt)
+      if (request === version && update(data, current.startedAt)) return data
     } catch (e) {
       if (request !== version) return
       waitToRetry(describe(e), ![401, 404, 409].includes(e.status), pollMs)
+      if (strict) throw e
     } finally {
       clearTimeout(current.timeout)
       if (request === version) pendingRead = null
     }
   }
-  function load() {
+  function load(strict = false) {
     // 从记录页返回时不能重新挂载隐藏前的码；读新状态并使在途读请求作废。
     hideCode()
-    return read(true)
+    return read(true, strict === true)
   }
   async function change(action) {
     const request = ++version

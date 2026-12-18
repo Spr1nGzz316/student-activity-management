@@ -1,5 +1,6 @@
 limit_req_zone $binary_remote_addr zone=signin:1m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=registration:1m rate=120r/m;
+limit_req_zone $binary_remote_addr zone=concurrency_demo:1m rate=180r/m;
 # Only the management entry (and its old bookmark) may embed the single map document.
 map $request_uri $activity_csp {
     default "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
@@ -31,7 +32,7 @@ server {
     proxy_set_header X-Forwarded-Proto https;
     proxy_set_header X-Forwarded-Port 443;
     proxy_set_header X-Forwarded-Prefix "";
-    location = /api/auth/login {
+    location ~ ^/api/auth/(login|password)$ {
         limit_req zone=signin burst=6 nodelay;
         limit_req_status 429;
         proxy_pass http://$backend;
@@ -81,6 +82,15 @@ server {
     location ^~ /_AMapService/ {
         access_log off;
         error_log /dev/null crit;
+        proxy_pass http://$backend;
+    }
+    location = /api/concurrency-demo/isolated-check { return 404; }
+    location ~ ^/api/concurrency-demo(?:/|$) { return 410; }
+    location ~ ^/api/activity-demos(?:/|$) {
+        limit_req zone=concurrency_demo burst=30 nodelay;
+        limit_req_status 429;
+        client_max_body_size 2k;
+        proxy_read_timeout 100s;
         proxy_pass http://$backend;
     }
     location /api/ { proxy_pass http://$backend; }

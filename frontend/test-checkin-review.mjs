@@ -27,7 +27,7 @@ async function verify(label, action) {
   const admin = await browser.newPage({ permissions: ['geolocation'],
     geolocation: { latitude: 34, longitude: 108 } })
   const pages = [admin]
-  let item
+  let item, fixtureName
   try {
     const password = process.env.ADMIN_TEST_PASSWORD ||
       readFileSync('../backend/application-local.properties', 'utf8').match(/^app\.initial-password=(.+)$/m)?.[1]
@@ -38,30 +38,42 @@ async function verify(label, action) {
     await admin.click('button.primary')
     await btn(admin, '创建活动').waitFor()
     const activityTypes = await (await admin.request.get(base + '/api/activities/types')).json()
-    const name = '签到并发回归 ' + randomUUID().slice(0, 8)
+    const name = fixtureName = '签到并发回归 ' + randomUUID().slice(0, 8)
     const form = { name, typeId: activityTypes[0].id, description: '隔离测试', location: 'G324',
       startTime: local(-60), endTime: local(120), registrationDeadline: local(-70), capacity: 5 }
     const row = (await (await write(admin, '/api/activities', 'POST', form, 201)).json()).activity
     item = '/api/activities/' + row.id
-    const code = (await (await write(admin, item + '/publish', 'POST', {})).json()).activity.publicCode
+    const published = (await (await write(admin, item + '/publish', 'POST', { version: row.version })).json()).activity
+    const code = published.publicCode
     const manage = item + '/checkin'
     const setting = { opensAt: local(-15), closesAt: local(80), latitude: 34, longitude: 108,
       radiusMeters: 100, refreshIntervalSeconds: 120 }
-    const screen = await (await write(admin, manage, 'PUT', setting)).json()
+    const screen = await (await write(admin, manage, 'PUT', { ...setting, version: 0, activityVersion: published.version })).json()
     const openPage = async (signedIn = true) => {
       const page = await browser.newPage(signedIn ? { storageState: await admin.context().storageState() } : {})
       pages.push(page)
       return page
     }
     const editor = await openPage()
-    const reschedule = offset => write(editor, item, 'PUT', { ...form, endTime: local(offset) })
+    const reschedule = async offset => {
+      const latest = await (await editor.request.get(base + item)).json()
+      return write(editor, item, 'PUT', { ...form, endTime: local(offset), version: latest.activity.version })
+    }
     const dashboard = async () => (await editor.request.get(base + manage)).json()
     await action({ admin, name, screen, setting, manage, dashboard, code, id: row.id, openPage, reschedule })
     console.log('PASS ' + label)
   } catch (e) {
     errors.push(label + ': ' + e.message.replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]'))
   } finally {
-    if (item) await write(admin, item, 'DELETE', undefined, 204)
+    if (item) {
+      const existing = await admin.request.get(base + item)
+      if (existing.status() !== 404) {
+        assert.equal(existing.status(), 200)
+        const a = (await existing.json()).activity
+        assert.equal(a.name, fixtureName, '仅清理本轮活动')
+        await write(admin, item, 'DELETE', { version: a.version }, 204)
+      }
+    }
     await Promise.all(pages.map(page => page.close()))
   }
 }
@@ -76,7 +88,7 @@ const projectionUrl = '/activities/42/checkin/display'
 const mockSetting = { opensAt: mockItem.startTime, closesAt: mockItem.endTime, radiusMeters: 100,
   latitude: 34, longitude: 108, refreshIntervalSeconds: 120 }
 const stopped = { ...mockItem, state: 'STOPPED', qr: null, serverTime: '2026-12-15T12:00:00',
-  setting: mockSetting, checkedInCount: 0 }
+  setting: { ...mockSetting, version: 2 }, settingVersion: 2, activityVersion: 3, checkedInCount: 0 }
 const opened = { ...stopped, state: 'OPEN', qr: { expiresAt: '2026-12-15T12:02:00', code: 'mock-open-token' } }
 const slowHint = /网络较慢/
 function signal() {
@@ -227,6 +239,8 @@ async function slowNetwork() {
     await page.route(base + mockUrl, async route => {
       if (route.request().method() === 'PUT') {
         writes++
+        const { version, activityVersion } = route.request().postDataJSON()
+        assert.deepEqual({ version, activityVersion }, { version: 2, activityVersion: 3 })
         return route.fulfill({ status: 503, json: {} })
       }
       if (++reads !== 2) return route.fulfill({ json: opened })
@@ -370,7 +384,17 @@ async function realBackend() {
     await btn(dialog, '开启签到').click()
     await dialog.getByText('签到不能晚于活动结束时间').waitFor()
     assert.equal((await dashboard()).state, 'STOPPED')
-    await field(dialog, 'closesAt').fill(local(35))
+    const correctedEnd = local(35)
+    await field(dialog, 'closesAt').fill(correctedEnd)
+    const rejected = admin.waitForResponse(r => r.url() === base + manage && r.request().method() === 'PUT')
+    await btn(dialog, '开启签到').click()
+    assert.equal((await rejected).status(), 409)
+    await dialog.getByText('签到设置或活动已被修改，未保存本次草稿').waitFor()
+    assert.equal(await field(dialog, 'closesAt').inputValue(), correctedEnd)
+    await btn(dialog, '查看最新值').click()
+    await btn(dialog, '把我的改动应用到最新表单').click()
+    assert.equal((await dashboard()).state, 'STOPPED', '应用到表单不会自动保存')
+    assert.equal(await field(dialog, 'closesAt').inputValue(), correctedEnd)
     await btn(dialog, '开启签到').click()
     await dialog.locator(qrSelector).waitFor()
     const after = await dashboard()

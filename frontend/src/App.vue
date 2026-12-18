@@ -7,6 +7,7 @@ const admin = ref(null)
 const username = ref('')
 const password = ref('')
 const visible = ref(false)
+const changed = ref(false)
 const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
@@ -25,7 +26,16 @@ async function perform(task) {
   }
 }
 
+function passwordChanged() {
+  window.dispatchEvent(new Event('admin-signed-out'))
+  username.value = admin.value.username
+  admin.value = null
+  changed.value = true
+  error.value = ''
+}
+
 function signIn() {
+  changed.value = false
   perform(async () => {
     if (!username.value.trim() || !password.value) throw new UserMessage('请输入账号和密码')
     admin.value = await login(username.value.trim(), password.value)
@@ -69,7 +79,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Workspace v-if="admin" :admin="admin" :sign-out-error="error" :busy="busy" @logout="signOut" />
+  <Workspace v-if="admin" :admin="admin" :sign-out-error="error" :busy="busy" @logout="signOut" @password-changed="passwordChanged" />
   <main v-else class="login">
     <aside>
       <header>
@@ -89,7 +99,8 @@ onUnmounted(() => {
       <form v-else class="panel" @submit.prevent="signIn">
         <small>ADMIN LOGIN</small>
         <h2>管理员登录</h2>
-        <p>使用管理员账号进入活动管理后台</p>
+        <p v-if="changed" role="status">密码已修改，请使用新密码登录</p>
+        <p v-else>使用管理员账号进入活动管理后台</p>
         <label for="username">管理员账号</label>
         <input id="username" v-model="username" autocomplete="username" placeholder="请输入账号" required maxlength="50">
         <label for="password">密码</label>

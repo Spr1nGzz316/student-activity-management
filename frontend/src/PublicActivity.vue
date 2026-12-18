@@ -52,7 +52,7 @@ async function submit() {
     </div>
     <article v-else class="poster" :class="{ compact: signup }">
       <div class="poster-top">
-        <img src="/campus.svg" alt="">
+        <img v-if="!signup" src="/campus.svg" alt="">
         <div class="poster-brand"><Icon name="logo" :size="24"/>高校学生活动管理系统</div>
         <div class="poster-tag">{{ a.typeName }}<span v-if="signup"> · 活动报名</span></div>
         <h1>{{ a.name }}</h1>
@@ -103,7 +103,7 @@ async function submit() {
             <label>手机号<input name="phone" type="tel" inputmode="tel" required maxlength="20" autocomplete="tel" v-model="phone" placeholder="请输入 11 位手机号"></label>
             <label>学院<input name="college" required maxlength="100" autocomplete="organization" v-model="college" placeholder="请输入所在学院"></label>
             <p class="muted">同一手机号限报一次，用于核对报名信息。</p>
-            <p v-if="message" role="alert">{{ message }}</p>
+            <p v-if="message" class="form-feedback" role="alert">{{ message }}</p>
             <button class="btn solid" type="submit" :disabled="saving">{{ saving ? '正在提交…' : '提交报名' }}</button>
           </form>
           <a class="return-link" :href="posterUrl(a)">返回活动详情</a>

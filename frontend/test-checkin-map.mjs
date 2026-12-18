@@ -138,7 +138,7 @@ try {
   await vite.listen()
   const base = 'http://127.0.0.1:' + vite.httpServer.address().port
   const events = [1, 2].map(id => ({
-    id, name: '现场验收 ' + id, location: '南校区', typeName: '讲座', publicCode: 'testing-' + id,
+    id, version: 2, name: '现场验收 ' + id, location: '南校区', typeName: '讲座', publicCode: 'testing-' + id,
     startTime: '2026-12-19T10:00:00', endTime: '2026-12-19T11:00:00', publishedAt: '2026-12-14T10:00:00',
     registrationDeadline: '2026-12-18T12:00:00', registeredCount: 0, capacity: 20, status: 'OPEN'
   }))
@@ -211,9 +211,16 @@ try {
       if (!event) return route.abort()
       if (path.endsWith('/registrations')) return reply({ total: 0, items: [], registeredCount: 0, checkedInCount: 0 })
       if (!path.endsWith('/checkin')) return reply({ activity: event })
-      if (request.method() === 'PUT') { saved = request.postDataJSON(); saves++ }
-      const setting = event.id === 1 ? saved : null
-      return reply({ ...event, checkedInCount: 0, setting, serverTime: '2026-12-15T12:00:00',
+      if (request.method() === 'PUT') {
+        const { version, activityVersion, ...fields } = request.postDataJSON()
+        assert.equal(version, event.id === 1 ? saves : 0)
+        assert.equal(activityVersion, event.version)
+        saved = fields
+        saves++
+      }
+      const setting = event.id === 1 && saved ? { ...saved, version: saves } : null
+      return reply({ ...event, checkedInCount: 0, setting, activityVersion: event.version,
+        settingVersion: setting?.version ?? 0, serverTime: '2026-12-15T12:00:00',
         state: setting ? 'SCHEDULED' : 'UNSET' })
     })
     await page.goto(base)

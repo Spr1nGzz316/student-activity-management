@@ -17,7 +17,7 @@ export const describe = e => e instanceof UserMessage ? e.message : '网络连�
 
 async function request(url, method = 'GET', data, options) {
   const headers = {}
-  if (method !== 'GET') headers['X-CSRF-TOKEN'] = await csrfToken()
+  if (method !== 'GET') headers['X-CSRF-TOKEN'] = await csrfToken(options?.signal)
   let body = data
   if (data && !(data instanceof FormData)) {
     headers['Content-Type'] = 'application/json'
@@ -40,6 +40,7 @@ async function request(url, method = 'GET', data, options) {
     const known = [400, 404, 409, 410].includes(response.status) && typeof reason?.message === 'string'
     const err = new UserMessage(known ? reason.message : '暂时无法完成操作，请稍后重试')
     err.status = response.status
+    err.code = known && typeof reason.code === 'string' ? reason.code : undefined
     throw err
   }
   if (response.status === 204 || response.headers.get('content-length') === '0') return
@@ -56,17 +57,18 @@ export function listActivities(filters, page) {
   }
   return request(adminApi + '?' + params)
 }
-export function getRegistrations(id, keyword, page, checkedIn = null) {
+export function getRegistrations(id, keyword, page, checkedIn = null, signal) {
   const url = adminApi + '/' + id + '/registrations'
   const params = new URLSearchParams({ page })
   if (checkedIn != null) params.set('checkedIn', checkedIn)
-  return keyword ? request(url + '/search', 'POST', { keyword, page, checkedIn }) : request(url + '?' + params)
+  const options = { signal, cache: 'no-store' }
+  return keyword ? request(url + '/search', 'POST', { keyword, page, checkedIn }, options) : request(url + '?' + params, 'GET', undefined, options)
 }
 
-export const getActivity = id => request(adminApi + '/' + id)
-export const removeActivity = id => request(adminApi + '/' + id, 'DELETE')
-export const publishActivity = (id, pageExpiresAt) =>
-  request(adminApi + '/' + id + '/publish', 'POST', { pageExpiresAt })
+export const getActivity = (id, signal) => request(adminApi + '/' + id, 'GET', undefined, { signal, cache: 'no-store' })
+export const removeActivity = (id, version) => request(adminApi + '/' + id, 'DELETE', { version })
+export const publishActivity = (id, pageExpiresAt, version) =>
+  request(adminApi + '/' + id + '/publish', 'POST', { pageExpiresAt, version })
 export function saveActivity(id, form, files) {
   let data = form
   if (files.length) {
@@ -80,8 +82,20 @@ export const getPublicActivity = code => request(publicApi(code))
 export const register = (code, form) => request(publicApi(code) + '/registrations', 'POST', form)
 
 const checkinApi = id => adminApi + '/' + id + '/checkin'
+const attendanceApi = (id, registrationId) => checkinApi(id) + '/registrations/' + registrationId
+// 从获取 CSRF 起限定一次请求时间。写请求超时只回读，不重放。
+async function attendanceRequest(url, method, data) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 12000)
+  try { return await request(url, method, data, { signal: controller.signal, cache: 'no-store' }) }
+  finally { clearTimeout(timeout) }
+}
+export const correctAttendance = (id, registrationId, action, expectedVersion) =>
+  attendanceRequest(attendanceApi(id, registrationId) + '/operation', 'POST', { action, expectedVersion })
+export const readAttendance = (id, registrationId) =>
+  attendanceRequest(attendanceApi(id, registrationId), 'GET')
 export const getCheckin = (id, signal) => request(checkinApi(id), 'GET', undefined, { signal, cache: 'no-store' })
 export const enableCheckin = (id, settings) => request(checkinApi(id), 'PUT', settings)
-export const stopCheckin = id => request(checkinApi(id) + '/stop', 'POST')
+export const stopCheckin = (id, versions) => request(checkinApi(id) + '/stop', 'POST', versions)
 export const scanCheckin = (event, code) => request(publicApi(event) + '/checkin/scan', 'POST', { code })
 export const submitCheckin = (event, form) => request(publicApi(event) + '/checkin', 'POST', form)

@@ -64,9 +64,9 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
       <div class="scan">
         <template v-if="checkinId">
           <template v-if="qrUrl">
-            <QrcodeSvg :value="qrUrl" :size="620" :margin="4" level="M" aria-label="动态签到二维码"/>
             <h2>扫码签到</h2>
-            <p>{{ seconds }} 秒后刷新 · 请使用报名手机号</p>
+            <QrcodeSvg :value="qrUrl" :size="620" :margin="4" level="M" aria-label="动态签到二维码"/>
+            <p><b class="countdown">{{ seconds }} 秒</b>后刷新 · 请使用报名手机号</p>
           </template>
           <template v-else-if="failure">
             <h2 role="status">{{ failure }}</h2>
@@ -86,8 +86,8 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
           <p>本场活动暂不接受报名</p>
         </template>
         <template v-else>
-          <QrcodeSvg :value="target" :size="620" :margin="4" level="M" :aria-label="signup ? '报名二维码' : '宣传二维码'"/>
           <h2>{{ signup ? '扫码报名' : '扫码查看活动详情' }}</h2>
+          <QrcodeSvg :value="target" :size="620" :margin="4" level="M" :aria-label="signup ? '报名二维码' : '宣传二维码'"/>
           <p>{{ signup ? '报名截止' : '宣传页有效至' }} {{ dateTime(signup ? a.registrationDeadline : a.pageExpiresAt) }}</p>
         </template>
       </div>
@@ -108,7 +108,7 @@ onUnmounted(() => document.removeEventListener('fullscreenchange', changed))
   opacity:.14; mask-image:linear-gradient(0deg,#000 44%,transparent 88%); pointer-events:none;
 }
 header,header div,button,.facts-display p { display:flex; align-items:center; gap:12px }
-header { justify-content:space-between; min-height:clamp(72px,11vh,114px); border-bottom:1px solid #ffffff42 }
+header { justify-content:space-between; min-height:clamp(60px,9svh,94px); border-bottom:1px solid #ffffff42 }
 header div { font-size:clamp(16px,1.6vw,25px); font-weight:650; letter-spacing:.035em }
 button { border:1px solid #ffffff7a; border-radius:8px; padding:8px 14px; font-size:15px }
 button:hover { background:#ffffff17 }
@@ -117,24 +117,25 @@ p,h1,h2 { margin:0; overflow-wrap:anywhere }
 .stage {
   flex:1; display:grid; align-items:center; gap:5vw;
   grid-template-columns:minmax(0,1fr) min(36vw,62svh,700px);
-  padding:5vh 0 8vh;
+  padding:clamp(18px,3svh,40px) 0;
 }
 .category { font-size:clamp(17px,1.8vw,32px); letter-spacing:.12em; color:#cde4ff; font-weight:600 }
-h1 { font-size:clamp(35px,4.7vw,95px); line-height:1.3; margin:1.2vw 0 2.6vw; text-wrap:balance }
+h1 { font-size:clamp(34px,4.2vw,84px); line-height:1.22; margin:1.1vw 0 2vw; text-wrap:balance }
 h1 span { white-space:nowrap }
 h1:has(span:not(:empty)) { text-wrap:pretty }
 h1.long { font-size:clamp(25px,3vw,58px) }
 .facts-display { font-size:clamp(17px,1.82vw,36px); line-height:1.5; display:grid; gap:.7em }
 .facts-display p { align-items:flex-start }
 .facts-display svg { flex:none; width:1.14em; height:1.14em; margin-top:.19em }
-.places { margin-top:3vw; font-size:clamp(16px,1.45vw,28px); color:#e7f1ff }
+.places { margin-top:2.4vw; font-size:clamp(17px,1.6vw,30px); color:#e7f1ff }
 .places strong { color:white; font-size:1.5em; font-variant-numeric:tabular-nums }
 .places span { margin-left:1.2em; padding-left:1.2em; border-left:1px solid #ffffff7a; display:inline-block }
 .scan,.display-state { text-align:center; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:10px }
 .display-state { flex:1 }
-.scan svg { width:100%; height:auto; border-radius:14px; margin-bottom:1vw; display:block }
+.scan svg { width:100%; height:auto; border-radius:10px; display:block }
 .scan h2 { font-size:clamp(23px,2.5vw,50px); line-height:1.3 }
-.scan p { font-size:clamp(15px,1.35vw,26px); color:#e0ebff }
+.scan p { font-size:clamp(15px,1.42vw,27px); color:#eef5ff }
+.countdown { color:white; font-variant-numeric:tabular-nums; display:inline-block; min-width:4ch; text-align:right; margin-right:.3em }
 @media (max-width:760px), (orientation:portrait) {
   .stage { grid-template-columns:1fr; gap:32px; align-content:center; padding:34px 0; text-align:center }
   .summary { min-width:0 }
