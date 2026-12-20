@@ -1,173 +1,197 @@
 #!/bin/bash
-# Run only from a reviewed release extracted below /opt/activity/releases/.
-# v004/v005/v006 are additive and change only the formal schema. Uploads, legacy DB and TLS are untouched.
+# v007 release. Run in a verified /opt/activity/releases/<sha-prefix> bundle.
 set -Eeuo pipefail
 umask 077
-ip=${1:?public IPv4 required}
+ip=$1
 [[ $ip =~ ^[0-9]+(\.[0-9]+){3}$ ]]
 stage=$(cd "$(dirname "$0")" && pwd -P)
-[[ "$stage" =~ ^/opt/activity/releases/[0-9a-f]+$ ]]
+[[ "$stage" =~ ^/opt/activity/releases/[0-9a-f]{16}$ ]]
 cd /opt/activity
-exec 9> .release.lock
-flock -n 9 || { echo "A deployment is in progress"; exit 1; }
-test -s .env
-test -s "$stage/activity.jar"
-test -s "$stage/dist/index.html"
-test -s "$stage/dist/checkin-map-frame.html"
-test -s "$stage/dist/checkin-map-frame.js"
-test -s "$stage/compose.yaml"
-test -s "$stage/https.template"
-test -s "$stage/bootstrap.sh"
-test -s "$stage/schema.sql"
-test -s "$stage/plan-b-migrate.sh"
-test -s "$stage/004_activity_demos.sql"
-test -s "$stage/005_demo_operation_epoch.sql"
-test -s "$stage/006_manual_attendance.sql"
-test -s "$stage/verify-manual-attendance.sql"
-bash -n "$stage/plan-b-migrate.sh"
-if [[ -n "${EXPECTED_BASELINE_JAR:-}" ]]; then
-  [[ "$EXPECTED_BASELINE_JAR" =~ ^[0-9a-f]{64}$ ]]
-  printf '%s  activity.jar\n' "$EXPECTED_BASELINE_JAR" | sha256sum -c -
-fi
-if [[ -n "${EXPECTED_BASELINE_INDEX:-}" ]]; then
-  [[ "$EXPECTED_BASELINE_INDEX" =~ ^[0-9a-f]{64}$ ]]
-  printf '%s  dist/index.html\n' "$EXPECTED_BASELINE_INDEX" | sha256sum -c -
-fi
+exec 9>.release.lock
+flock -n 9
+db=student_activity_management
+backup="backups/$(date -u +%Y%m%dT%H%M%S)-$(basename "$stage")"
+clone=activity-v007-verify-$(basename "$stage")
+api_stopped=false
+maintenance=false
+db_touched=false
+verified=false
+clone_started=false
+commit=false
+for f in activity.jar compose.yaml schema.sql grants.sql bootstrap.sh https.template https.ready conf/https.conf conf/http.conf .env dist/index.html; do test -s "$f"; done
+for f in activity.jar compose.yaml schema.sql grants.sql bootstrap.sh https.template verify-v007.sql 007_retire_activity_demos.sql dist/index.html; do test -s "$stage/$f"; done
+test -d uploads
 test ! -L uploads
 test ! -L dist
-test -d dist/assets
-test -s conf/https.conf
-test -s https.ready
+test -z "$(find uploads -type l -print -quit)"
+for pair in EXPECTED_BASELINE_JAR:activity.jar EXPECTED_BASELINE_INDEX:dist/index.html; do
+  name=${pair%:*}; path=${pair#*:}; sha=${!name}
+  [[ $sha =~ ^[0-9a-f]{64}$ ]]
+  printf '%s  %s\n' "$sha" "$path" | sha256sum -c -
+done
 openssl x509 -in tls/fullchain.pem -checkend 300 -noout
 docker compose -f "$stage/compose.yaml" --project-directory /opt/activity config --quiet
-mkdir -p "$stage/check"
-sed "s/__IP__/$ip/g" "$stage/https.template" > "$stage/check/https.conf"
-cp conf/http.conf "$stage/check/http.conf"
-docker run --rm --network none --entrypoint nginx \
-  -v "$stage/check:/etc/nginx/conf.d:ro" -v "$PWD/tls:/etc/nginx/tls:ro" nginx:stable-alpine -t
-install -d -m 700 -o 10001 -g 10001 uploads
-test ! -L map-pilot
-test ! -L map-pilot-usage
-install -d -m 750 -o root -g 10001 map-pilot
-install -d -m 700 -o 10001 -g 10001 map-pilot-usage
-backup="backups/$(date -u +%Y%m%dT%H%M%S)-$(basename "$stage")"
-mkdir -p "$backup"
-cp -p activity.jar compose.yaml bootstrap.sh https.template https.ready schema.sql "$backup/"
-cp -p conf/https.conf "$backup/web.conf"
-cp -a dist "$backup/dist"
-for f in race-runtime.sh race-schema.sql race-grants.sql; do
-  if [[ -f "$f" ]]; then cp -p "$f" "$backup/"; fi
-done
-old_legacy_running=false
-if [[ "$(docker inspect --format '{{.State.Running}}' activity-race-demo-api-1 2>/dev/null || true)" == true ]]; then old_legacy_running=true; fi
-api_switched=false
-echo "Saved previous release in $backup"
-replace() {
-  install -m 644 "$1" "$2.pending"
-  mv -f "$2.pending" "$2"
+mysql_root() {
+  docker compose exec -T db sh -ec '
+    export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+    exec "$@"
+  ' sh "$@"
 }
-static_files() {
-  # Static assets have content hashes. Publish them before switching index.html.
+sql() { mysql_root mysql -uroot --batch --skip-column-names "$db" "$@"; }
+clone_sql() { docker exec -i "$clone" mysql -uroot --batch --skip-column-names "$db" "$@"; }
+dump_args=(--default-character-set=utf8mb4 --single-transaction --skip-lock-tables
+  --no-tablespaces --set-gtid-purged=OFF --hex-blob --add-drop-database
+  --order-by-primary --skip-comments --skip-dump-date --databases "$db")
+status() { curl --silent --max-time 6 --resolve "$ip:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$ip$1"; }
+replace() { install -m 644 "$1" "$2.pending"; mv -T "$2.pending" "$2"; }
+reload() { docker compose exec -T web nginx -t; docker compose exec -T web nginx -s reload; }
+local_api() { docker compose exec -T web wget -T 3 -q -O /dev/null "http://api:8085/api/auth/csrf"; }
+await_api() { for i in {1..45}; do if local_api; then return 0; fi; sleep 1; done; return 1; }
+static() {
   install -m 644 "$1"/assets/* dist/assets/
-  replace "$1/campus.svg" dist/campus.svg
-  local f
-  for f in checkin-map-frame.js checkin-map-frame.html; do
-    if [[ -f "$1/$f" ]]; then replace "$1/$f" "dist/$f"; else rm -f -- "dist/$f"; fi
-  done
-  replace "$1/index.html" dist/index.html
+  for f in campus.svg checkin-map-frame.html checkin-map-frame.js index.html; do replace "$1/$f" "dist/$f"; done
 }
-reload_web() {
-  docker compose exec -T web nginx -t
-  docker compose exec -T web nginx -s reload
+remove_clone() {
+  if [[ $clone_started == true ]]; then
+    docker rm -fv "$clone" >/dev/null
+    clone_started=false
+  fi
 }
 rollback() {
-  trap - ERR
+  rc=$?
+  trap - EXIT
   set +e
-  echo "Release failed. Restoring previous version." >&2
-
-  for f in activity.jar compose.yaml bootstrap.sh https.template https.ready schema.sql; do replace "$backup/$f" "$f"; done
-  for f in race-runtime.sh race-schema.sql race-grants.sql; do
-    if [[ -f "$backup/$f" ]]; then replace "$backup/$f" "$f"; fi
-  done
-  replace "$backup/web.conf" conf/https.conf
-  static_files "$backup/dist"
-  if [[ "$api_switched" == true ]]; then docker compose up -d --no-deps --force-recreate api; fi
-  if [[ "$old_legacy_running" == true ]]; then docker compose --profile legacy-demo up -d --no-deps --force-recreate race-demo-api; fi
-  reload_web
-  exit 1
-}
-status() {
-  curl --silent --max-time 5 --resolve "$ip:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$ip$1"
-}
-assert_no_live_checkins() {
-  local open
-  open=$(docker compose exec -T db sh -ec '
-    export MYSQL_PWD="$MYSQL_PASSWORD"
-    exec mysql -h127.0.0.1 -uactivity_app student_activity_management --batch --skip-column-names "$@"
-  ' sh -e 'SELECT COUNT(*) FROM activity a JOIN checkin_setting c ON c.activity_id=a.id
-    WHERE a.deleted_at IS NULL AND a.published_at IS NOT NULL AND c.enabled=1 AND c.opens_at<=NOW()
-      AND LEAST(c.closes_at,a.end_time)>NOW();')
-  if [[ "$open" != 0 ]]; then
-    echo 'An active formal check-in is open; refusing to restart the production API.' >&2
-    return 1
+  remove_clone
+  if (( rc == 0 )) || [[ $commit == true ]]; then exit "$rc"; fi
+  if [[ $maintenance == true || $api_stopped == true ]]; then
+    set -e
+    if [[ $db_touched == true ]]; then
+      [[ $verified == true ]] || exit 98
+      docker compose stop api >/dev/null
+      (cd "$backup"; sha256sum -c business.sql.gz.sha256 >/dev/null)
+      gzip -cd "$backup/business.sql.gz" | mysql_root mysql -uroot --batch
+      mysql_root mysqldump -uroot "${dump_args[@]}" | sha256sum | cmp - "$backup/business.raw.sha256"
+    fi
+    for f in activity.jar compose.yaml schema.sql grants.sql bootstrap.sh https.template https.ready; do replace "$backup/$f" "$f"; done
+    static "$backup/dist"
+    if [[ $api_stopped == true ]]; then
+      docker compose up -d --no-deps --force-recreate api
+      await_api
+    fi
+    replace "$backup/https.conf" conf/https.conf
+    reload
+    echo "Previous application and compatible database restored." >&2
   fi
-  local demo
-  demo=$(docker compose exec -T db sh -ec '
-    export MYSQL_PWD="$MYSQL_PASSWORD"
-    exec mysql -h127.0.0.1 -uactivity_app student_activity_management --batch --skip-column-names "$@"
-  ' sh -e "SELECT COUNT(*) FROM activity_demo_round
-      WHERE IS_USED_LOCK(CONCAT('activity.demo.v1.',activity_id)) IS NOT NULL;")
-  if [[ "$demo" != 0 ]]; then
-    echo 'An activity demo operation is in progress; refusing to restart the production API.' >&2
-    return 1
+  exit "$rc"
+}
+trap rollback EXIT
+# Old application must not restart against a post-migration DB; abort on an active session.
+assert_idle() {
+  [[ $(sql -e "SELECT COUNT(*) FROM activity a JOIN checkin_setting c ON c.activity_id=a.id
+   WHERE a.deleted_at IS NULL AND a.published_at IS NOT NULL AND c.enabled=1
+   AND c.opens_at<=NOW() AND LEAST(c.closes_at,a.end_time)>NOW()") == 0 ]]
+  if [[ $(sql -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='activity_demo_round'") == 1 ]]; then
+    [[ $(sql -e "SELECT COUNT(*) FROM activity_demo_round WHERE IS_USED_LOCK(CONCAT('activity.demo.v1.',activity_id)) IS NOT NULL") == 0 ]]
   fi
 }
-assert_no_live_checkins
-# Old running code remains untouched if the backup or schema preflight fails.
-# Any one additive ALTER that already succeeded is safe to leave for a retry.
-bash "$stage/plan-b-migrate.sh" "$backup"
-trap rollback ERR
-# The previous service and state are never connected to the formal API or copied to its DB.
-if [[ "$old_legacy_running" == true ]]; then docker compose --profile legacy-demo stop race-demo-api; fi
-replace "$stage/schema.sql" schema.sql
-if ! cmp -s "$stage/activity.jar" activity.jar || ! cmp -s "$stage/compose.yaml" compose.yaml; then
-  replace "$stage/activity.jar" activity.jar
-  replace "$stage/compose.yaml" compose.yaml
-  assert_no_live_checkins
-  api_switched=true
-  docker compose up -d --no-deps --force-recreate api
-fi
-for attempt in {1..60}; do
-  if [[ "$(status /api/auth/csrf)" == 200 && "$(status /api/activities)" == 401 ]]; then break; fi
-  sleep 2
+assert_idle
+sed "s/__IP__/$ip/g" "$stage/https.template" > "$stage/https.checked"
+# Validate candidate nginx before pausing writes.
+mkdir -m 700 -p "$stage/nginx-check"
+cp "$stage/https.checked" "$stage/nginx-check/https.conf"
+cp conf/http.conf "$stage/nginx-check/http.conf"
+web_image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q web)")
+db_image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q db)")
+docker run --rm --network none --entrypoint nginx \
+  -v "$stage/nginx-check:/etc/nginx/conf.d:ro" -v "$PWD/tls:/etc/nginx/tls:ro" "$web_image" -t
+# Local verification server: no ports, no external network, temporary volume only.
+docker run -d --name "$clone" --network none -e MYSQL_ALLOW_EMPTY_PASSWORD=1 \
+  --memory 640m "$db_image" --skip-log-bin --performance-schema=OFF --innodb-buffer-pool-size=64M >/dev/null
+clone_started=true
+for i in {1..60}; do
+  if docker exec "$clone" mysql -uroot -h127.0.0.1 -e 'SELECT 1' >/dev/null 2>&1; then break; fi
+  sleep 1
 done
-[[ "$(status /api/auth/csrf)" == 200 ]]
-[[ "$(status /api/activities)" == 401 ]]
-[[ "$(status /api/public/activities/invalid)" == 404 ]]
-replace "$stage/bootstrap.sh" bootstrap.sh
-replace "$stage/https.template" https.template
-replace "$stage/check/https.conf" https.ready
-if ! cmp -s https.ready conf/https.conf; then
-  replace https.ready conf/https.conf
-  reload_web
-fi
-static_files "$stage/dist"
-curl -fsS --max-time 8 --resolve "$ip:443:127.0.0.1" "https://$ip/" | cmp - "$stage/dist/index.html"
-[[ "$(status /events/preview)" == 200 ]]
-headers() { curl -fsS --max-time 8 --resolve "$ip:443:127.0.0.1" -D - -o /dev/null "https://$ip$1"; }
-main_headers="$(headers "/?source=release-check")"
-public_headers="$(headers "/events/preview")"
-grep -Fiq "frame-src https://$ip/checkin-map-frame.html;" <<< "$main_headers"
-if grep -Fiq "unsafe-eval" <<< "$main_headers"; then echo "Unexpected main-page script policy" >&2; false; fi
-grep -Fiq "frame-src 'none';" <<< "$public_headers"
-[[ "$(status /admin/map-pilot)" == 401 ]]
-[[ "$(status /checkin-map-frame.html)" == 401 ]]
-[[ "$(status /__checkin-map/config)" == 401 ]]
-[[ "$(status /_AMapService/v3/place/text)" == 401 ]]
-[[ "$(status /api/concurrency-demo)" == 410 ]]
-[[ "$(status /api/concurrency-demo/edit)" == 410 ]]
-[[ "$(status /api/activity-demos)" == 401 ]]
-[[ "$(status /api/concurrency-demo/isolated-check)" == 404 ]]
-trap - ERR
-docker compose ps
-echo "Release verified."
+docker exec "$clone" mysql -uroot -h127.0.0.1 -e 'SELECT 1' >/dev/null
+mkdir -m 700 "$backup"
+cp -p activity.jar compose.yaml schema.sql grants.sql bootstrap.sh https.template https.ready .env "$backup/"
+cp -p conf/{http,https}.conf "$backup/"
+cp -a dist "$backup/dist"
+# Only this site's HTTPS is gated. Stop/drain the API before dumping.
+awk '{print} /^[[:space:]]*listen 443 ssl default_server;/ {print "    return 503;"}' conf/https.conf > "$stage/https.maintenance"
+grep -q 'return 503;' "$stage/https.maintenance"
+assert_idle
+maintenance=true
+replace "$stage/https.maintenance" conf/https.conf
+reload
+for i in {1..15}; do [[ $(status /) == 503 ]] && break; sleep 1; done
+[[ $(status /) == 503 ]]
+api_stopped=true
+docker compose stop -t 30 api
+assert_idle
+[[ -z $(sql -e "SELECT ID FROM information_schema.processlist WHERE USER='activity_app' AND ID<>CONNECTION_ID()") ]]
+mysql_root mysqldump -uroot "${dump_args[@]}" | gzip -c > "$backup/business.sql.gz"
+gzip -t "$backup/business.sql.gz"
+gzip -cd "$backup/business.sql.gz" | sha256sum > "$backup/business.raw.sha256"
+tar -czf "$backup/uploads.tar.gz" uploads
+gzip -t "$backup/uploads.tar.gz"
+tar -dzf "$backup/uploads.tar.gz" > /dev/null
+(cd "$backup"; sha256sum business.sql.gz > business.sql.gz.sha256; sha256sum -c business.sql.gz.sha256 >/dev/null;
+  find . -type f ! -name release.sha256 -print0 | sort -z | xargs -0 sha256sum > release.sha256;
+  sha256sum -c release.sha256 >/dev/null)
+gzip -cd "$backup/business.sql.gz" | docker exec -i "$clone" mysql -uroot --batch
+docker exec "$clone" mysqldump -uroot "${dump_args[@]}" | sha256sum | cmp - "$backup/business.raw.sha256"
+verified=true
+echo "Database restore replay and uploads verified at $backup"
+# Compare exact ordered ordinary row streams (including NULL values) in all nine tables.
+snapshot() {
+  local run=$1 before=$2 table key cols where
+  for pair in administrator:id activity_type:id activity:id activity_attachment:id registration:id \
+      checkin_setting:activity_id checkin_record:registration_id checkin_token:token_hash checkin_operation_log:id; do
+    table=${pair%:*}; key=${pair#*:}; where='1'
+    if [[ $before == yes ]]; then
+      case "$table" in
+        activity) where='demo_scenario IS NULL';;
+        checkin_record) where='registration_id IN (SELECT r.id FROM registration r JOIN activity a ON a.id=r.activity_id WHERE a.demo_scenario IS NULL)';;
+        activity_attachment|registration|checkin_setting|checkin_token|checkin_operation_log)
+          where='activity_id IN (SELECT a.id FROM activity a WHERE a.demo_scenario IS NULL)';;
+      esac
+    fi
+    cols=$("$run" -e "SELECT GROUP_CONCAT(CONCAT(CHAR(96),column_name,CHAR(96)) ORDER BY ordinal_position) FROM information_schema.columns
+      WHERE table_schema=DATABASE() AND table_name='$table' AND column_name<>'demo_scenario'")
+    printf '%s ' "$table"
+    "$run" -e "SET time_zone='+00:00'; SELECT $cols FROM $table WHERE $where ORDER BY $key" | sha256sum
+  done
+}
+before=no
+[[ $(sql -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='activity' AND column_name='demo_scenario'") == 0 ]] || before=yes
+snapshot sql "$before" > "$backup/normal.before"
+{ echo 'SET @retire007_verified_backup=1;'; cat "$stage/007_retire_activity_demos.sql"; } | clone_sql > "$backup/clone-counts"
+[[ $(clone_sql < "$stage/verify-v007.sql") == OK:007 ]]
+snapshot clone_sql no | cmp - "$backup/normal.before"
+remove_clone
+db_touched=true
+{ echo 'SET @retire007_verified_backup=1;'; cat "$stage/007_retire_activity_demos.sql"; } | sql > "$backup/migrated-counts"
+cmp "$backup/clone-counts" "$backup/migrated-counts"
+[[ $(sql < "$stage/verify-v007.sql") == OK:007 ]]
+snapshot sql no | cmp - "$backup/normal.before"
+cat "$backup/migrated-counts"
+echo 'Verified all nine business tables, 67 fields, 13 foreign keys, 2 check-in triggers, and byte-identical normal rows.'
+for f in activity.jar compose.yaml schema.sql grants.sql bootstrap.sh https.template; do replace "$stage/$f" "$f"; done
+replace "$stage/https.checked" https.ready
+static "$stage/dist"
+docker compose up -d --no-deps --force-recreate api
+await_api
+# Switch config at the commit point. After traffic may have resumed, never restore
+# the pre-migration DB automatically (that would erase writes since reopening).
+replace https.ready conf/https.conf
+docker compose exec -T web nginx -t
+commit=true
+docker compose exec -T web nginx -s reload
+for i in {1..15}; do [[ $(status /) == 200 ]] && break; sleep 1; done
+[[ $(status /) == 200 ]]
+[[ $(status /api/auth/csrf) == 200 ]]
+[[ $(status /api/activities) == 401 ]]
+[[ $(status /api/public/activities/invalid) == 404 ]]
+echo "Published v007 from $(basename "$stage"); verified backup $backup"
+sha256sum activity.jar dist/index.html

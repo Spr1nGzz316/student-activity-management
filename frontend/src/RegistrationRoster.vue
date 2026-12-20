@@ -20,7 +20,7 @@ const target = ref(null)
 const writing = ref(false)
 const controlsLocked = computed(() => loading.value || writing.value || !!target.value)
 const canManage = computed(() => props.attendance && !!props.activity.publishedAt &&
-  !props.activity.demoScenario && !props.activity.deletedAt)
+  !props.activity.deletedAt)
 const pages = computed(() => data.value ? Math.max(1, Math.ceil(data.value.total / data.value.pageSize)) : 1)
 const page = computed(() => data.value?.page ?? 1)
 let sequence = 0, generation = 0, activeRead = null, timer

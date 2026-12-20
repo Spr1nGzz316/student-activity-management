@@ -3,15 +3,14 @@
 param(
   [string]$MySqlBin = 'C:\Program Files\MySQL\MySQL Server 8.0\bin',
   [string]$Maven,
-  [switch]$OnlyAttendance,
-  [switch]$DemoLockRegression
+  [switch]$OnlyAttendance
 )
-# Never use the existing local/remote application DB. Both ports/databases are purpose-specific.
+# Never use the existing local/remote application DB. The port and database are purpose-specific.
 $ErrorActionPreference='Stop'
 $OutputEncoding=[Text.UTF8Encoding]::new($false)
-$port=if($DemoLockRegression){33375}else{33376}
-$dbname=if($DemoLockRegression){'activity_fault_it'}else{'activity_attendance_it'}
-$tests=if($DemoLockRegression){'ActivityDemoLockFaultIT'}elseif($OnlyAttendance){'ManualAttendanceIT'}else{'*Test,*IT'}
+$port=33376
+$dbname='activity_attendance_it'
+$tests=if($OnlyAttendance){'ManualAttendanceIT'}else{'*Test,*IT'}
 if(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue){throw "Port $port occupied; existing process left untouched"}
 $root=Split-Path $PSScriptRoot -Parent
 $d=(Resolve-Path -LiteralPath (Join-Path $MySqlBin 'mysqld.exe')).Path
@@ -24,7 +23,7 @@ $data=Join-Path $here 'data'
 $admin='rt_'+[guid]::NewGuid().ToString('N'); $app='app_'+[guid]::NewGuid().ToString('N')
 $secured=$false; $p=$null; $rc=1
 $names=@('SPRING_DATASOURCE_URL','SPRING_DATASOURCE_USERNAME','SPRING_DATASOURCE_PASSWORD','APP_INITIAL_PASSWORD',
-         'APP_UPLOAD_DIR','SPRING_CONFIG_IMPORT','ACTIVITY_ATTENDANCE_TEST','ACTIVITY_FAULT_TEST','MYSQL_PWD','JAVA_HOME')
+         'APP_UPLOAD_DIR','SPRING_CONFIG_IMPORT','ACTIVITY_ATTENDANCE_TEST','MYSQL_PWD','JAVA_HOME')
 $previous=@{};foreach($n in $names){$previous[$n]=[Environment]::GetEnvironmentVariable($n)}
 try {
     $env:MYSQL_PWD=$null
@@ -44,8 +43,7 @@ try {
     $env:SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:$port/${dbname}?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai"
     $env:SPRING_DATASOURCE_USERNAME='attendance_it';$env:SPRING_DATASOURCE_PASSWORD=$app
     $env:APP_INITIAL_PASSWORD='it_'+[guid]::NewGuid().ToString('N');$env:APP_UPLOAD_DIR=Join-Path $here 'uploads'
-    $env:ACTIVITY_ATTENDANCE_TEST=if($DemoLockRegression){$null}else{'fresh-loopback-33376'}
-    $env:ACTIVITY_FAULT_TEST=if($DemoLockRegression){'fresh-loopback-33375'}else{$null}
+    $env:ACTIVITY_ATTENDANCE_TEST='fresh-loopback-33376'
     if(!$env:JAVA_HOME -or !(Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin/javac.exe'))){
         $env:JAVA_HOME=Split-Path (Split-Path (Get-Command javac.exe).Source -Parent) -Parent
     }

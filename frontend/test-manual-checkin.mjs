@@ -18,7 +18,6 @@ const at = '2026-12-15T12:30:35'
 const event = {id:7001,name:'签到演练（虚构）',location:'测试教室',status:'OPEN',typeId:1,typeName:'测试',
   description:'仅隔离测试',capacity:20,registeredCount:4,publishedAt:at,startTime:'2026-12-17T14:00:00',
   endTime:'2026-12-17T17:00:00',registrationDeadline:'2026-12-17T13:00:00',version:1}
-const sample = {...event,id:7002,name:'演示活动（虚构）',demoScenario:'seat'}
 const initial = [
   {id:301,name:'样例同学',college:'虚构甲学院',maskedPhone:'139****0101'},
   {id:302,name:'样例同学',college:'虚构乙学院',maskedPhone:'139****0202',checkedInAt:at,checkinMethod:'SCAN'},
@@ -63,7 +62,7 @@ async function fixture({mobile=false,ended=false}={}){
     if(path==='/api/auth/me')return send(200,{username:'test-admin',displayName:'虚构管理员'})
     if(path==='/api/auth/csrf')return send(200,{token:'isolated-browser-test'})
     if(path==='/api/activities/types')return send(200,[{id:1,name:'测试'}])
-    if(path==='/api/activities')return send(200,{items:[data,sample],total:2,page:1,pageSize:8})
+    if(path==='/api/activities')return send(200,{items:[data],total:1,page:1,pageSize:8})
     if(path===api)return send(200,{activity:data,attachments:[]})
     const count=people.filter(x=>x.checkedInAt).length
     if(path===api+'/checkin'&&method==='GET')return send(200,{...data,activityVersion:1,settingVersion:0,state:ended?'ENDED':'UNSET',
@@ -129,7 +128,6 @@ async function finish(f){
 try {
   browser=await chromium.launch({channel:'chrome'})
   const f=await fixture(),{p}=f
-  assert.equal(await button(activity(p,sample.id),'签到管理').count(),0)
   await button(activity(p,event.id),'报名名单').click()
   await row(p,301).waitFor();assert.equal(await button(p,'手动签到').count(),0)
   await button(p,'返回列表').click()
@@ -141,7 +139,7 @@ try {
   for(const text of ['签到演练（虚构）','报名编号 #301','虚构甲学院','139****0101'])assert.ok((await c.innerText()).includes(text))
   assert.equal(await c.locator('textarea,input[type=text]').count(),0)
   await button(c,'取消').click();assert.equal(f.writes.length,0)
-  console.log('PASS 1 公布的普通活动入口、演示隔离、报名名单只读、同名目标、取消零写入')
+  console.log('PASS 1 公布的普通活动入口、报名名单只读、同名目标、取消零写入')
 
   const slow=f.holdList()
   await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));await slow.entered

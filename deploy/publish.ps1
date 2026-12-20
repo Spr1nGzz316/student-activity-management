@@ -10,6 +10,7 @@ param(
     [switch]$PackageOnly
 )
 $ErrorActionPreference = 'Stop'
+if (!$PackageOnly -and (!$ExpectedJar -or !$ExpectedIndex)) { throw "Both verified baseline hashes are required" }
 if ($Server.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'IPv4 required' }
 $ip = $Server.IPAddressToString
 $root = Split-Path $PSScriptRoot -Parent
@@ -27,7 +28,7 @@ $zip = [IO.Compression.ZipFile]::OpenRead($jar)
 try {
     $entries = $zip.Entries.FullName
     if ($entries -notcontains 'BOOT-INF/classes/org/xd/activity/ActivityController.class') { throw 'Rebuild the application JAR' }
-    # The migration is compatible with the old binary for rollback, not for a normal v006 publish.
+    if ($entries -match 'BOOT-INF/classes/org/xd/activity/(ActivityDemo|ConcurrencyDemo|DemoApi|DemoRound|DemoState|DemoStore)') { throw 'A clean v007 JAR is required; found legacy classes' }
     if ($entries -notcontains 'BOOT-INF/classes/org/xd/activity/Checkin$Operation.class' -or
         $entries -notcontains 'BOOT-INF/classes/org/xd/activity/Checkin$AttendanceView.class') { throw 'v006 attendance classes missing; rebuild the release JAR' }
     if ($entries -match '(^|/)(application-local[.]|[.]env|.*[.](pem|key)$)') { throw 'Unexpected private file in JAR' }
@@ -43,18 +44,14 @@ if (!$assets -or ($assets.Name -notmatch '^[A-Za-z0-9_-]+[.](js|css)$')) { throw
 foreach ($file in $assets) { Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $staging 'dist/assets') }
 $schema = [IO.File]::ReadAllText((Join-Path $root 'database/schema.sql'), $utf8)
 [IO.File]::WriteAllText((Join-Path $staging 'schema.sql'), $schema.Replace([string][char]13,''), $utf8)
-$migration = [IO.File]::ReadAllText((Join-Path $root 'database/migrations/004_activity_demos.sql'), $utf8)
-[IO.File]::WriteAllText((Join-Path $staging '004_activity_demos.sql'), $migration.Replace([string][char]13,''), $utf8)
-$epochSql = [IO.File]::ReadAllText((Join-Path $root 'database/migrations/005_demo_operation_epoch.sql'), $utf8)
-[IO.File]::WriteAllText((Join-Path $staging '005_demo_operation_epoch.sql'), $epochSql.Replace([string][char]13,''), $utf8)
-$attendanceSql = [IO.File]::ReadAllText((Join-Path $root 'database/migrations/006_manual_attendance.sql'), $utf8)
-[IO.File]::WriteAllText((Join-Path $staging '006_manual_attendance.sql'), $attendanceSql.Replace([string][char]13,''), $utf8)
-foreach ($file in @('compose.yaml','https.template','bootstrap.sh','publish.sh','plan-b-migrate.sh','verify-manual-attendance.sql')) {
+$migration = [IO.File]::ReadAllText((Join-Path $root 'database/migrations/007_retire_activity_demos.sql'), $utf8)
+[IO.File]::WriteAllText((Join-Path $staging '007_retire_activity_demos.sql'), $migration.Replace([string][char]13,''), $utf8)
+foreach ($file in @('compose.yaml','https.template','bootstrap.sh','grants.sql','publish.sh','verify-v007.sql')) {
     $source = [IO.File]::ReadAllText((Join-Path $deploy $file), $utf8)
     [IO.File]::WriteAllText((Join-Path $staging $file), $source.Replace([string][char]13,''), $utf8)
 }
 $archive = Join-Path $staging 'release.tar.gz'
-tar.exe -czf $archive -C $staging activity.jar bootstrap.sh compose.yaml https.template publish.sh schema.sql 004_activity_demos.sql 005_demo_operation_epoch.sql 006_manual_attendance.sql verify-manual-attendance.sql plan-b-migrate.sh dist
+tar.exe -czf $archive -C $staging activity.jar bootstrap.sh compose.yaml https.template publish.sh schema.sql grants.sql 007_retire_activity_demos.sql verify-v007.sql dist
 Assert-CommandSuccess 'Packaging'
 $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
 $tag = $digest.Substring(0,16)

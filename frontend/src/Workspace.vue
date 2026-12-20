@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, shallowRef, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { listActivities, loadTypes, getActivity, states, dateTime, describe } from './activities.js'
 import ActivityEditor from './ActivityEditor.vue'
 import RegistrationRoster from './RegistrationRoster.vue'
@@ -8,159 +8,10 @@ import ActivityShare from './ActivityShare.vue'
 import ActivityActions from './ActivityActions.vue'
 import Icon from './Icon.vue'
 import PasswordDialog from './PasswordDialog.vue'
-import ActivityDemoCreate from './ActivityDemoCreate.vue'
-import ActivityDemoDialog from './ActivityDemoDialog.vue'
-import { demoHash, getDemo, isDemoHash, isScenario, parseDemoHash, scenarioNames } from './activityDemos.js'
 
 defineProps({ admin: Object, signOutError: String, busy: Boolean })
 defineEmits(['logout', 'password-changed'])
 const changingPassword = ref(false)
-const menu = ref(null)
-const demo = shallowRef(null)
-const demoInitial = ref('')
-const createdDemo = ref(null)
-const highlightedId = ref(null)
-let openingDemo
-function changeDemoHash(hash = '') {
-  if (!hash && !isDemoHash(location.hash)) return
-  const next = location.pathname + location.search + hash
-  history.replaceState(history.state, '', next)
-}
-function closeMenuOutside(event) {
-  if (menu.value !== null && !event.target.closest?.('.workspace-menu')) menu.value = null
-}
-function closeMenuEscape(event) {
-  if (event.key === 'Escape' && menu.value !== null) menu.value = null
-}
-function toggleMenu(key) { menu.value = menu.value === key ? null : key }
-function startDemoCreate(scenario = '') {
-  closeDemo(false)
-  menu.value = null
-  demoInitial.value = scenario
-  panel.value = 'demo-create'
-}
-function cancelOpeningDemo() {
-  if (!openingDemo) return
-  const previous = openingDemo
-  // Clear ownership before aborting, including when the new target is already open.
-  openingDemo = undefined
-  opening.value = false
-  previous.abort()
-}
-function closeDemo(refresh = true) {
-  cancelOpeningDemo()
-  menu.value = null
-  demo.value = null
-  if (['demo', 'demo-create'].includes(panel.value)) panel.value = ''
-  changeDemoHash()
-  if (refresh) syncList()
-}
-function badDemoLink() {
-  const id = parseDemoHash(location.hash)?.id
-  if (id != null && createdDemo.value?.activityId === id) createdDemo.value = null
-  closeDemo()
-  notify('演示链接已失效、活动已删除，或当前账号无权查看。')
-}
-function isDisplayedDemoCurrent() {
-  const shown = demo.value
-  return shown?.snapshot && location.hash === demoHash(shown.activity.id, shown.scenario)
-}
-function currentDemoUnavailable() {
-  if (!openingDemo && isDisplayedDemoCurrent()) badDemoLink()
-}
-async function openDemo(id, scenario, restoring = false) {
-  menu.value = null
-  if (opening.value && !openingDemo) return
-  if (panel.value && panel.value !== 'demo') return
-  cancelOpeningDemo()
-  notice.value = ''
-  if (demo.value?.activity.id === id && demo.value.scenario === scenario &&
-      (!restoring || demo.value.snapshot)) return
-  const controller = new AbortController()
-  openingDemo = controller
-  opening.value = true
-  const { signal } = controller
-  const startingHash = location.hash
-  // location.hash changes before the hashchange callback runs.
-  const latestNavigation = () => controller === openingDemo && startingHash === location.hash
-  const ownsNavigation = () => latestNavigation() && !signal.aborted
-  const timer = setTimeout(() => controller.abort(), 12000)
-  try {
-    const { activity } = await getActivity(id, signal)
-    if (!ownsNavigation()) return
-    if (activity?.id !== id || !isScenario(activity.demoScenario)) { badDemoLink(); return }
-    let snapshot = null
-    if (activity.demoScenario === scenario) snapshot = await getDemo(id, scenario, signal)
-    else if (restoring) { badDemoLink(); return }
-    if (!ownsNavigation()) return
-    if (snapshot?.phase === 'cleaned') { badDemoLink(); return }
-    demo.value = { activity, scenario, snapshot }
-    panel.value = 'demo'
-    if (snapshot) changeDemoHash(demoHash(id, scenario))
-  } catch (e) {
-    if (latestNavigation()) {
-      if (restoring || [403, 404].includes(e.status)) badDemoLink()
-      else notify('暂时无法打开本行演示，请稍后重试。')
-    }
-  } finally {
-    clearTimeout(timer)
-    if (controller === openingDemo) {
-      openingDemo = undefined
-      opening.value = false
-    }
-  }
-}
-function restoreDemo() {
-  if (!isDemoHash(location.hash)) {
-    if (panel.value === 'demo' || openingDemo) closeDemo()
-    return
-  }
-  if (location.hash === '#concurrency-demo') {
-    closeDemo()
-    notify('演示已移到活动行的「更多」菜单，或从「创建活动」旁创建。')
-    return
-  }
-  const target = parseDemoHash(location.hash)
-  if (!target) return badDemoLink()
-  if (panel.value && panel.value !== 'demo') {
-    changeDemoHash()
-    return
-  }
-  openDemo(target.id, target.scenario, true)
-}
-function demoUpdated(next, action) {
-  if (!demo.value || next.activityId !== demo.value.activity.id) return
-  if (next.phase === 'cleaned') {
-    if (createdDemo.value?.activityId === next.activityId) createdDemo.value = null
-    if (openingDemo || !isDisplayedDemoCurrent()) { syncList(); return }
-    closeDemo()
-    notify('这条演示活动已清理。')
-  } else if (action !== 'state') syncList()
-}
-async function focusDemo() {
-  await nextTick()
-  const row = document.querySelector('[data-activity-id="' + highlightedId.value + '"]')
-  row?.focus({ preventScroll: true })
-  row?.scrollIntoView({ block: 'nearest' })
-}
-async function demoCreated(next) {
-  closeDemo(false)
-  highlightedId.value = next.activityId
-  createdDemo.value = next
-  const rows = await search(1, applied.value)
-  if (rows?.items.some(a => a.id === next.activityId)) {
-    notify('演示活动已创建。')
-    await focusDemo()
-  }
-}
-async function revealDemo() {
-  const current = createdDemo.value
-  if (!current) return
-  draft.value = { ...blank(), keyword: current.title }
-  const rows = await search(1, draft.value)
-  if (rows?.items.some(a => a.id === current.activityId)) await focusDemo()
-  else notify('未能在活动列表定位该行，请检查活动是否还在。')
-}
 const blank = () => ({ keyword: '', typeId: '', status: '', from: '', to: '' })
 const draft = ref(blank())
 const applied = ref(blank())
@@ -168,8 +19,6 @@ const types = ref([])
 const result = ref({ items: [], page: 1, pageSize: 8, total: 0 })
 const pageCount = computed(() => Math.max(1, Math.ceil(result.value.total / result.value.pageSize)))
 const filtered = computed(() => Object.values(applied.value).some(Boolean))
-const createdOutsideList = computed(() => createdDemo.value && !loading.value &&
-  !result.value.items.some(a => a.id === createdDemo.value.activityId))
 const loading = ref(true)
 const opening = ref(false)
 const error = ref('')
@@ -221,7 +70,6 @@ function notify(text) {
 }
 async function open(action, activity) {
   if (opening.value) return
-  menu.value = null
   notice.value = ''
   opening.value = true
   error.value = ''
@@ -269,21 +117,13 @@ function deleted() {
 }
 onMounted(() => {
   search()
-  restoreDemo()
-  window.addEventListener('hashchange', restoreDemo)
   window.addEventListener('focus', sync)
-  document.addEventListener('click', closeMenuOutside)
-  document.addEventListener('keydown', closeMenuEscape)
   refreshTimer = setInterval(sync, 30000)
 })
 onUnmounted(() => {
   sequence++
   clearTimeout(timer)
   clearInterval(refreshTimer)
-  cancelOpeningDemo()
-  document.removeEventListener('click', closeMenuOutside)
-  document.removeEventListener('keydown', closeMenuEscape)
-  window.removeEventListener('hashchange', restoreDemo)
   window.removeEventListener('focus', sync)
 })
 </script>
@@ -307,18 +147,9 @@ onUnmounted(() => {
           <h1>活动管理</h1>
           <p>查看活动进度，管理报名与现场签到</p>
         </div>
-        <div class="workspace-actions workspace-menu">
-          <button type="button" class="btn solid create-main" :disabled="opening" @click="open('create')">
+          <button type="button" class="btn solid " :disabled="opening" @click="open('create')">
             <Icon name="add" :size="19"/>创建活动
           </button>
-          <button type="button" class="btn solid create-choices" aria-label="创建活动选项"
-                  :aria-expanded="menu === 'create'" :disabled="opening" @click="toggleMenu('create')">
-            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-          </button>
-          <div v-if="menu === 'create'" class="workspace-popover">
-            <button type="button" @click="startDemoCreate()"><Icon name="screen" :size="15"/>创建演示活动</button>
-          </div>
-        </div>
       </div>
       <div class="list-surface">
         <form class="filters" @submit.prevent="search(1, draft)">
@@ -354,22 +185,17 @@ onUnmounted(() => {
           <button v-if="error" @click="search(1, draft)">重新查询</button>
         </div>
 
-        <div v-if="createdOutsideList" class="focus-notice" role="status">
-          已创建「{{ createdDemo.title }}」，它不在当前筛选结果或当前页。
-          <button type="button" @click="revealDemo">查看新活动</button>
-        </div>
         <table class="activities" aria-label="活动列表" :aria-busy="loading">
           <thead><tr>
             <th>活动名称 / 地点</th><th>类型</th><th>活动时间</th><th>状态</th>
             <th>报名人数</th><th>发布时间</th><th>操作</th>
           </tr></thead>
           <tbody>
-            <tr v-for="a in result.items" :key="a.id" :class="{highlighted: a.id === highlightedId}"
+            <tr v-for="a in result.items" :key="a.id"
                 :data-activity-id="a.id" tabindex="-1">
               <td class="title-cell">
                 <div class="activity-name">
                   <button class="activity-title" @click="open('view', a)">{{ a.name }}</button>
-                  <span class="demo-badge" v-if="isScenario(a.demoScenario)">演示</span>
                 </div>
                 <div class="location" :title="a.location"><Icon name="pin" :size="14"/><span>{{ a.location }}</span></div>
               </td>
@@ -394,25 +220,12 @@ onUnmounted(() => {
               </td>
               <td class="operations">
                 <div class="row-actions">
-                  <template v-if="isScenario(a.demoScenario)">
-                    <button type="button" @click="open('view', a)">详情</button>
-                    <button type="button" v-if="a.publishedAt" @click="open('roster', a)">报名名单</button>
-                    <div class="workspace-menu row-menu">
-                      <button type="button" :aria-expanded="menu === a.id" :disabled="opening" @click="toggleMenu(a.id)">更多</button>
-                      <div v-if="menu === a.id" class="workspace-popover">
-                        <button v-for="(label, scenario) in scenarioNames" :key="scenario" type="button"
-                                @click="openDemo(a.id, scenario)">{{ label }}</button>
-                      </div>
-                    </div>
-                  </template>
-                  <template v-else>
                     <button @click="open('edit', a)">编辑</button>
                     <button v-if="a.publishedAt" @click="open('share', a)">分享</button>
                     <button v-else @click="open('publish', a)">发布</button>
                     <button v-if="a.publishedAt" @click="open('roster', a)">报名名单</button>
                     <button v-if="a.publishedAt" @click="open('checkin', a)">签到管理</button>
                     <button class="danger-link" @click="open('remove', a)">删除</button>
-                  </template>
                 </div>
               </td>
             </tr>
@@ -458,11 +271,7 @@ onUnmounted(() => {
     <div v-if="notice" class="toast" role="status"><Icon name="check"/>{{ notice }}</div>
     <PasswordDialog v-if="changingPassword" :username="admin.username" @close="changingPassword = false"
                     @changed="$emit('password-changed')"/>
-    <ActivityDemoCreate v-if="panel === 'demo-create'" :initial="demoInitial" @back="closeDemo()" @created="demoCreated"/>
-    <ActivityDemoDialog v-else-if="panel === 'demo' && demo" :key="demo.activity.id + ':' + demo.scenario"
-                        :activity="demo.activity" :scenario="demo.scenario" :snapshot="demo.snapshot"
-                        @back="closeDemo()" @create="startDemoCreate" @updated="demoUpdated" @unavailable="currentDemoUnavailable"/>
-    <ActivityEditor v-else-if="['create','edit'].includes(panel)" :detail="selected" :types="types"
+    <ActivityEditor v-if="['create','edit'].includes(panel)" :detail="selected" :types="types"
                     @close="close" @saved="saved"/>
     <RegistrationRoster v-else-if="panel === 'roster'" :activity="selected.activity" @close="close"/>
     <CheckinManager v-else-if="panel === 'checkin'" :event="selected.activity" @close="close"/>
@@ -474,25 +283,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.workspace-menu { position:relative }
-.workspace-actions { display:flex; gap:1px }
-.workspace-actions .create-main { border-radius:7px 0 0 7px }
-.workspace-actions .create-choices { padding:0 10px; border-radius:0 7px 7px 0 }
-.workspace-popover { position:absolute; top:calc(100% + 5px); right:0; z-index:3; min-width:150px;
-  padding:5px; border:1px solid var(--border); border-radius:8px; background:white; box-shadow:0 7px 20px #132c4d22 }
-.workspace-popover button { display:flex; align-items:center; gap:6px; text-align:left; padding:7px 9px; width:100%;
-  min-height:36px; border-radius:4px; color:var(--ink); white-space:nowrap; justify-content:flex-start }
-.workspace-popover button:hover { background:#edf3ff; color:var(--blue) }
-.activity-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 7px }
-.demo-badge { border-radius:4px; padding:1px 5px; flex:none; color:#536782; background:#eaf0f9; font-size:11px }
-.activities tr.highlighted { background:#edf4ff; box-shadow:inset 3px 0 #557de6 }
-.activities tr:focus-visible { outline:2px solid #8eacf4; outline-offset:-2px }
-.focus-notice { padding:10px 18px; border-bottom:1px solid #dce7fa; color:#335787; background:#f1f6ff }
-.focus-notice button { color:var(--blue); font-weight:700; margin-left:5px }
-@media(max-width:460px) {
-  .workspace-actions .btn { padding:0 9px; gap:4px; font-size:13px }
-  .workspace-actions .btn svg { width:15px }
-}
 .password-action { color:var(--soft); margin-left:18px; white-space:nowrap; padding:8px 0 }
 .password-action:hover { color:var(--blue) }
 @media(max-width:780px) {

@@ -60,66 +60,6 @@ services:
 
     entrypoint: ["java","-Xms128m","-Xmx640m","-Duser.timezone=Asia/Shanghai","-jar","/app/activity.jar"]
     networks: [data,front]
-  race-demo-db:
-    profiles: [legacy-demo]
-    image: mysql:8.4
-    restart: unless-stopped
-    logging: *logs
-    mem_limit: 700m
-    environment:
-      TZ: Asia/Shanghai
-      MYSQL_DATABASE: activity_race_demo
-      MYSQL_ROOT_HOST: localhost
-      MYSQL_USER: activity_race
-      MYSQL_ROOT_PASSWORD_FILE: /run/race-secrets/mysql-root
-      MYSQL_PASSWORD_FILE: /run/race-secrets/db
-    command: ["--character-set-server=utf8mb4","--collation-server=utf8mb4_0900_ai_ci","--innodb-buffer-pool-size=96M","--max-connections=20","--table-open-cache=256","--performance-schema=OFF","--skip-log-bin"]
-    volumes:
-      - race-demo-data:/var/lib/mysql
-      - ./race-runtime/secrets/mysql-root:/run/race-secrets/mysql-root:ro
-      - ./race-runtime/secrets/spring.datasource.password:/run/race-secrets/db:ro
-      - ./race-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./race-grants.sql:/docker-entrypoint-initdb.d/02-grants.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /run/race-secrets/db) mysql -h127.0.0.1 -uactivity_race activity_race_demo -e 'SELECT id FROM administrator LIMIT 1' >/dev/null"]
-      interval: 5s
-      start_period: 60s
-      retries: 10
-      timeout: 4s
-    networks: [race-data]
-  race-demo-api:
-    profiles: [legacy-demo]
-    image: eclipse-temurin:17-jre-jammy
-    restart: unless-stopped
-    logging: *logs
-    mem_limit: 480m
-    depends_on:
-      race-demo-db:
-        condition: service_healthy
-    user: "10001:10001"
-    read_only: true
-    tmpfs:
-      - /tmp:size=80m,mode=1777
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    environment:
-      TZ: Asia/Shanghai
-      SERVER_ADDRESS: 0.0.0.0
-      SERVER_SERVLET_SESSION_COOKIE_SECURE: "false"
-      SPRING_CONFIG_IMPORT: configtree:/run/demo-config/
-      SPRING_DATASOURCE_URL: "jdbc:mysql://race-demo-db:3306/activity_race_demo?characterEncoding=UTF-8&connectionTimeZone=Asia/Shanghai&sslMode=REQUIRED"
-      SPRING_DATASOURCE_USERNAME: activity_race
-      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "5"
-      APP_CONCURRENCY_DEMO_ISOLATED: "true"
-      APP_UPLOAD_DIR: /tmp/demo-uploads
-      APP_CHECKIN_MAP_CONFIG_FILE: /tmp/demo-map-disabled
-      APP_CHECKIN_MAP_USAGE_DIR: /tmp/demo-map-usage
-    volumes:
-      - ./activity.jar:/app/activity.jar:ro
-      - ./race-runtime/secrets/spring.datasource.password:/run/demo-config/spring.datasource.password:ro
-      - ./race-runtime/secrets/app.initial-password:/run/demo-config/app.initial-password:ro
-    entrypoint: ["java","-Xms96m","-Xmx256m","-Duser.timezone=Asia/Shanghai","-jar","/app/activity.jar"]
-    networks: [race-control,race-data]
   web:
     image: nginx:stable-alpine
     restart: unless-stopped
@@ -137,10 +77,5 @@ networks:
   front:
   data:
     internal: true
-  race-control:
-    internal: true
-  race-data:
-    internal: true
 volumes:
   mysql-data:
-  race-demo-data:

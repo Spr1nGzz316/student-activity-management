@@ -2,7 +2,6 @@
 import { computed, ref, shallowRef } from 'vue'
 import { dateTime, describe, period, states, getActivity, publishActivity, removeActivity } from './activities.js'
 import { ACTIVITY_CONFLICT } from './editVersions.js'
-import { isScenario } from './activityDemos.js'
 import VersionConflict from './VersionConflict.vue'
 import Sheet from './Sheet.vue'
 
@@ -86,7 +85,6 @@ async function submit() {
           <p class="hint">发布后任何持有链接的人都能查看活动信息和附件。</p>
         </template>
         <template v-else-if="action === 'view'">
-          <p v-if="isScenario(a.demoScenario)" class="hint">演示活动，不会对外开放报名。演示操作位于本行的「更多」菜单。</p>
           <dl class="facts">
             <dt>活动类型</dt><dd>{{ a.typeName }} · {{ states[a.status] }}</dd>
             <dt>报名人数</dt><dd>{{ a.registeredCount }} / {{ a.capacity }} 人</dd>
@@ -112,7 +110,7 @@ async function submit() {
         </template>
         <template v-else>
           <button type="button" class="btn outline" @click="emit('close')">关闭</button>
-          <button v-if="!isScenario(a.demoScenario)" type="button" class="btn solid" @click="emit('edit')">编辑活动</button>
+          <button type="button" class="btn solid" @click="emit('edit')">编辑活动</button>
         </template>
       </div>
     </form>

@@ -31,8 +31,6 @@ CREATE TABLE activity (
   page_expires_at DATETIME,
   deleted_at DATETIME,
   version BIGINT NOT NULL DEFAULT 1,
-  demo_scenario VARCHAR(16) NULL DEFAULT NULL,
-  CONSTRAINT chk_activity_demo_private CHECK (demo_scenario IS NULL OR (demo_scenario IN ('seat','edit') AND public_code IS NULL)),
   INDEX(start_time), INDEX(published_at),
   FOREIGN KEY (administrator_id) REFERENCES administrator(id),
   FOREIGN KEY (type_id) REFERENCES activity_type(id),
@@ -92,19 +90,6 @@ CREATE TABLE checkin_token (
   used_at DATETIME,
   INDEX(expires_at),
   FOREIGN KEY (activity_id) REFERENCES checkin_setting(activity_id)
-) ENGINE=InnoDB;
-
-CREATE TABLE activity_demo_round (
-  activity_id BIGINT NOT NULL PRIMARY KEY,
-  owner_username VARCHAR(50) NOT NULL,
-  scenario VARCHAR(16) NOT NULL,
-  round_id CHAR(36) CHARACTER SET ascii NOT NULL UNIQUE,
-  phase VARCHAR(24) NOT NULL,
-  state JSON NOT NULL,
-  operation_epoch BIGINT NOT NULL DEFAULT 0,
-  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  CONSTRAINT fk_demo_round_activity FOREIGN KEY (activity_id) REFERENCES activity(id),
-  CONSTRAINT chk_demo_round_scenario CHECK (scenario IN ('seat','edit'))
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS checkin_operation_log (

@@ -1,12 +1,36 @@
-# 高校学生活动管理系统
+# 高校学生活动全流程管理系统
 
-管理员可以创建、查询、编辑、发布和删除活动。参与者通过宣传页查看时间、地点和附件，点击按钮或扫码即可报名。现场签到时，参与者扫描动态二维码，输入报名手机号并授权定位。管理员可投屏展示签到码、查看到场人数和签到记录。系统使用 8 张表；空库执行[建表脚本](database/schema.sql)，已有数据库请先看[旧版升级](#旧版升级)。
+面向校园讲座、宣讲会等活动。管理员在浏览器中发布活动、管理报名名单、组织现场签到并核对到场记录。参与者无需注册，通过分享链接或二维码报名，到场后用报名手机号扫码签到。
 
-[本地运行](#本地运行) · [登录流程](#登录流程) · [活动与报名](#活动与报名) · [现场签到](#现场签到) · [本地验收](#本地验收) · [云端部署](#云端部署) · [更新与停用](#更新与停用)
+[本地运行](#本地运行) · [登录流程](#登录流程) · [活动与报名](#活动与报名) · [现场签到](#现场签到) · [并发控制](#并发控制) · [本地验收](#本地验收) · [云端部署](#云端部署) · [更新与停用](#更新与停用)
+
+## 系统结构
+
+| 模块 | 实现 | 主要职责 |
+| --- | --- | --- |
+| [管理端和参与端](frontend/src) | Vue 3、Vite | 管理活动、分享报名入口、地图选点、投屏和手机签到 |
+| [后端](backend/src/main/java/org/xd/activity) | Java 17、Spring Boot、Spring Security、MyBatis | 登录与改密、权限检查、事务管理和数据访问 |
+| [数据库](database/schema.sql) | MySQL | 保存活动、报名、签到及操作历史 |
+| [部署](deploy) | Nginx、Docker Compose | 提供 HTTPS 入口、静态页面和 API 转发 |
+
+系统包含 **9 张业务表**，共 67 个业务字段和 13 个外键。管理员、活动类型、活动和附件负责组织活动，报名表保存每次报名，签到设置、凭证、有效记录和操作日志分别记录现场规则、扫码授权、到场状态和修正历史。下图展示主要关系。
+
+```mermaid
+erDiagram
+    administrator ||--o{ activity : "创建"
+    activity_type ||--o{ activity : "分类"
+    activity ||--o{ activity_attachment : "包含"
+    activity ||--o{ registration : "接受报名"
+    activity ||--o| checkin_setting : "配置签到"
+    checkin_setting ||--o{ checkin_token : "签发凭证"
+    registration ||--o| checkin_record : "当前有效签到"
+    registration ||--o{ checkin_operation_log : "保留修正历史"
+    administrator ||--o{ checkin_operation_log : "执行修正"
+```
 
 ## 本地运行
 
-开发环境使用 JDK 17、MySQL 8、Node.js 24 和 npm。后端使用项目自带的 Maven Wrapper。前端和后端默认只监听本机。
+开发环境使用 JDK 17、MySQL 8.4、Node.js 24 和 npm。后端使用项目自带的 Maven Wrapper。前端和后端默认只监听本机。
 
 ### 首次配置
 
@@ -18,9 +42,18 @@
 
 ### 旧版升级
 
-旧库不要重跑建表脚本。先确认当前库是 `student_activity_management`，查看 `SHOW CREATE TABLE checkin_setting;`。若缺少 `refresh_interval_seconds`，请在无签到流量时段备份该表的结构和数据，核对备份完整，再用有 DDL 权限的账户在目标库执行 [002_checkin_refresh_interval.sql](database/migrations/002_checkin_refresh_interval.sql)。不要给应用账户增加权限。
+空库只需执行一次 [schema.sql](database/schema.sql)。已有库先备份并核对实际表结构，切勿重跑初装脚本。使用 MySQL 8.0.29 或更高兼容版本，生产编排使用 8.4。
 
-迁移只给签到设置表新增一列及检查约束。核对列为 `SMALLINT UNSIGNED NOT NULL DEFAULT 30`，合法值为 15、30、60、120，原记录各字段和条数不变。脚本重复执行不重置自定义值；若同名列或约束与预期不符，先停止升级并核查。发布脚本不运行 SQL。需要回退时先恢复旧版应用即可，保留新列，旧应用仍能正常读写。
+| 迁移 | 变化与适用范围 |
+| --- | --- |
+| [001](database/migrations/001_fix_activity_type_encoding.sql) | 仅修复匹配的旧版活动类型乱码 |
+| [002](database/migrations/002_checkin_refresh_interval.sql) | 签到二维码刷新间隔，默认 30 秒 |
+| [003](database/migrations/003_optimistic_versions.sql) | 活动和签到设置的版本号 |
+| [004](database/migrations/004_activity_demos.sql) 和 [005](database/migrations/005_demo_operation_epoch.sql) | 旧版辅助功能的历史迁移，不属于九张业务表 |
+| [006](database/migrations/006_manual_attendance.sql) | 补签、撤销、扫码限制、操作日志及相关触发器 |
+| [007](database/migrations/007_retire_activity_demos.sql) | 退役演示轮次表及活动场景字段，核对九张业务表 |
+
+空库直接使用当前建表脚本，无需重放历史迁移。旧库先核对版本，早于 v006 的库需先升级至 v006。发布过程会校验可恢复备份并在隔离副本上验证迁移，再处理正式库。不要直接在运行中的业务库执行 007。详见 [v007 发布说明](deploy/V007-RELEASE.md) 和[结构核验脚本](deploy/verify-v007.sql)。
 
 ### 启动项目
 
@@ -107,6 +140,22 @@ npm run dev
 [签到服务](backend/src/main/java/org/xd/activity/CheckinService.java) 在获取活动行锁后复核时段、凭证、报名、重复签到和距离。消费凭证与新增签到记录在同一事务中完成，保存失败时一起回滚；`checkin_record.registration_id` 主键保证一条报名最多签到一次。签到窗口与宣传页有效期相互独立。
 
 [动态码](backend/src/main/java/org/xd/activity/CheckinCodes.java) 保存在单实例后端内存中，重启后需重扫新码。手机端将动态码从地址片段取出后移除；临时凭证只在页面内存中使用，数据库仅保存绑定扫码会话的摘要。手机号、临时凭证和坐标均不放在查询字符串里。动态码和浏览器定位可以减少转发旧截图带来的误签，不能证明持机人身份，也不能完全排除实时代签或位置伪造。
+
+### 补签与撤销
+
+活动创建者在「签到管理」中打开「查看签到记录」，核对已报名人员后可手动签到，无需填写原因。结束签到后仍可人工修正。撤销扫码或人工签到时，可选择是否允许该参与者再次扫码。恢复扫码权限不会自动将其标为已签到。
+
+`checkin_record` 只保存当前有效签到。撤销后，`checkin_operation_log` 仍保留操作人、操作时间和变更前后的状态。管理员修正与日志写入在同一事务中完成。
+
+## 并发控制
+
+| 场景 | 处理方式 | 冲突结果 |
+| --- | --- | --- |
+| 两人争最后一个名额 | [ActivityService.register](backend/src/main/java/org/xd/activity/ActivityService.java) 在读已提交事务中通过 [ActivityMapper](backend/src/main/java/org/xd/activity/ActivityMapper.java) 的 `SELECT ... FOR UPDATE` 锁定活动行，重新读取报名数，再判断并写入 | 后获得锁的请求看到已提交的人数，满员后停止写入 |
+| 两份草稿修改同一活动 | 保存时核对 `version`，更新语句要求版本匹配并将版本加一。签到设置单独校验版本 | 旧版本返回 HTTP 409，管理员核对最新数据后再提交 |
+| 同一手机号重复报名 | 对 `(activity_id, phone)` 设置联合唯一约束 | 同场活动只保留一条报名，不影响其他活动 |
+
+编辑期间无需一直占用数据库锁。版本检查保护跨请求的草稿，活动行锁保护一次提交内的名额判断和写入。相关[后端自动化测试](backend/src/test/java/org/xd/activity)使用独立测试环境。
 
 ## 本地验收
 
@@ -208,15 +257,13 @@ curl -I "https://$ip/"
 GitHub 推送和云端发布相互独立。每完成一项可用功能，先在本地测试并重新构建有改动的部分，再发布并通过公网复测。首次部署并启用 HTTPS 后，可以从项目根目录运行 [发布脚本](deploy/publish.ps1)。将示例 IP 和密钥路径替换为自己的配置，先核对服务器主机指纹并存入 SSH 的已知主机列表。
 
 ```powershell
-.\deploy\publish.ps1 -Server 192.0.2.10 -IdentityFile "$HOME\.ssh\activity"
+$expectedJar = Read-Host '请输入已核实的服务器当前 activity.jar 的 SHA-256'
+$expectedIndex = Read-Host '请输入已核实的服务器当前 dist/index.html 的 SHA-256'
+.\deploy\publish.ps1 -Server 192.0.2.10 -IdentityFile "$HOME\.ssh\activity" -ExpectedJar $expectedJar -ExpectedIndex $expectedIndex
 ```
 
 可选 `-InterfaceAlias WLAN` 指定出口网卡，`-PackageOnly` 只打包。脚本从已有的构建产物中选取 JAR、页面静态文件、Compose 配置和发布所需脚本与模板，通过 SSH 传输并校验摘要。[服务器脚本](deploy/publish.sh) 先备份旧版本到 `/opt/activity/backups/`，按需重建后端，验证接口后切换前端页面。切换过程出现错误时尝试恢复旧版本。后端重启后需要重新登录。
 
-- 发布脚本不执行数据库迁移。已有数据库不会自动重跑 `schema.sql`。旧库若出现默认类型名称乱码，可在备份后核对并执行[修复脚本](database/migrations/001_fix_activity_type_encoding.sql)，它仅更新编号和原始字节均匹配的三条初始数据。
-- 代码备份不包含业务数据库和用户上传文件。保留 `activity_mysql-data` 卷、`/opt/activity/.env` 和 `/opt/activity/uploads/`，变更数据前另行备份。勿用 `docker compose down -v` 清理运行中的项目。
-- 若有其他站点共用 IP 证书，保留 `web`、80 端口、续签定时器和已有的证书重载钩子。临时暂停本项目的后端可在 `/opt/activity/` 执行 `docker compose stop api`。确认所有共用站点已迁走后，再考虑停用整套服务和证书续签。
-
-## 活动行内演示
-
-工作台「创建活动」旁的下拉可创建演示活动，再从演示行「更多」运行并发报名或多人编辑。演示使用标记的业务活动、独立轮次和虚构样例，不提供公开报名链接。详见 [演示路径、验收与回滚](deploy/ACTIVITY-DEMOS.md)。
+- 更新云端实例时核对应用版本和数据库结构。回退应用不会自动恢复数据库，涉及删表或删列时需使用匹配的应用和数据库备份。
+- 单独备份上传附件及环境配置，保留数据库卷。不要使用 `docker compose down -v` 停用项目。
+- 如有其他站点共用证书，保留 Nginx、证书续签及重载钩子。只暂停本系统后端时，在服务器的 `/opt/activity/` 下执行 `docker compose stop api`。
