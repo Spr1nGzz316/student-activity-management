@@ -66,7 +66,13 @@ SELECT IF(
     AND (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
         AND table_type='BASE TABLE' AND table_name IN ('activity','activity_type','administrator',
             'activity_attachment','registration','checkin_setting','checkin_record','checkin_token',
-            'activity_demo_round','checkin_operation_log') AND engine='InnoDB')=10
+            'checkin_operation_log') AND engine='InnoDB')=9
+    AND (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE())=9
+    AND (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE())=67
+    AND (SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE())=13
+    AND (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE())=2
+    AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='activity' AND column_name='demo_scenario')
+    AND NOT EXISTS (SELECT 1 FROM information_schema.table_constraints WHERE table_schema=DATABASE() AND constraint_name='chk_activity_demo_private')
     AND EXISTS (SELECT 1 FROM information_schema.triggers t WHERE trigger_schema=DATABASE()
         AND event_object_table='checkin_record' AND trigger_name='checkin_guard_blocked_scan'
         AND event_manipulation='INSERT' AND action_timing='BEFORE' AND REGEXP_REPLACE(LOWER(t.action_statement),'[[:space:]]+', '') = REGEXP_REPLACE(LOWER('BEGIN
@@ -89,4 +95,4 @@ END'),'[[:space:]]+', ''))
          WHERE id = NEW.registration_id;
     END IF;
 END'),'[[:space:]]+', '')),
-    'OK:006', 'MISMATCH:006');
+    'OK:007', 'MISMATCH:007');

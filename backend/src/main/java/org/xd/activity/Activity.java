@@ -10,7 +10,7 @@ public record Activity(
         LocalDateTime startTime, LocalDateTime endTime, String location,
         LocalDateTime registrationDeadline, int capacity, String liveUrl,
         String publicCode, LocalDateTime publishedAt, LocalDateTime pageExpiresAt,
-        long registeredCount, Status status, long version, String demoScenario) {
+        long registeredCount, Status status, long version) {
 
     public enum Status { UNPUBLISHED, OPEN, CLOSED, ENDED }
 

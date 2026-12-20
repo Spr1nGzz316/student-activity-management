@@ -147,15 +147,13 @@ class ManualAttendanceIT {
         assertTrue(signed.checkedInAt().isAfter(t.minusMinutes(1)));assertTrue(signed.checkedInAt().isAfter(t.minusHours(2)));
         assertEquals(stopped.setting(),mapper.setting(activity.id()));apply(REVOKE,4);count(0);
     }
-    @Test void ownerRegistrationPublicationAndDemoGuardsPrecedeWrites() {
+    @Test void ownerRegistrationAndPublicationGuardsPrecedeWrites() {
         var f=new OperationForm(MANUAL_CHECKIN,0L); var second=fixture(true);var foreign=register(second,phone);
         rejects(403,()->service.operate(activity.id(),reg,f,"admin"));
         rejects(403,()->service.attendanceDetail(activity.id(),reg,"admin"));
         rejects(404,()->service.operate(activity.id(),foreign,f,owner));
         rejects(404,()->service.operate(activity.id(),Long.MAX_VALUE,f,owner));
         rejects(409,()->service.operate(fixture(false).id(),reg,f,owner));
-        var demo=activities.createDemo(owner,"seat").activity();
-        rejects(404,()->service.operate(demo.id(),reg,f,owner));
         activities.delete(activity.id(),activity.version());rejects(404,()->apply(MANUAL_CHECKIN,0));assertEquals(0,audit());
     }
     @Test void actualSecurityChainChecksSessionCsrfAndRequestShape() throws Exception {

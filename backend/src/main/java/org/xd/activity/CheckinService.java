@@ -36,7 +36,7 @@ public class CheckinService {
 
     // 与修改、删除、报名共用活动行锁。取得锁后再取时间，防止排队期间凭证或签到时段已过期。
     private Activity published(long id) {
-        Activity row = ActivityService.formal(activities.lock(id));
+        Activity row = activities.lock(id);
         if (row.publishedAt() == null) throw conflict("活动尚未发布，无法管理签到");
         return row;
     }

@@ -47,7 +47,7 @@ public interface CheckinMapper {
     @Select("""
             SELECT u.id FROM activity a JOIN administrator u ON u.id=a.administrator_id
             WHERE a.id=#{id} AND u.username=#{username} AND a.deleted_at IS NULL
-              AND a.published_at IS NOT NULL AND a.demo_scenario IS NULL
+              AND a.published_at IS NOT NULL
             """)
     Long managingOperator(@Param("id") long id, @Param("username") String username);
 

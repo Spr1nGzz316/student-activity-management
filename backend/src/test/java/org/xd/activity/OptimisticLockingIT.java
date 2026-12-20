@@ -125,6 +125,32 @@ class OptimisticLockingIT {
         return winners.get(0).value();
     }
 
+    @Test void ordinaryEnrollmentDoesNotOversellTheLastSeat() throws Exception {
+        var draft = create();
+        var twoSeats = activities.edit(draft.id(), edit(draft, draft.location(), 2, draft.version()),
+                List.of()).activity();
+        var open = publish(twoSeats);
+        var seed = new Registration("Existing participant", "13900002101", "Test department");
+        var left = new Registration("Candidate A", "13900002102", "Test department");
+        var right = new Registration("Candidate B", "13900002103", "Test department");
+        activities.register(open.publicCode(), seed);
+
+        var winner = onlyWinner(together(() -> enroll(open, left), () -> enroll(open, right)), null);
+        var roster = activities.roster(open.id(), "", 1);
+        assertEquals(2, roster.registeredCount());
+        assertEquals(2, roster.total());
+        assertEquals(2, roster.capacity());
+        assertEquals(Set.of(seed.name(), winner.name()),
+                Set.copyOf(roster.items().stream().map(Participant::name).toList()));
+        assertEquals(open.version(), read(open.id()).version());
+        assertEquals(2, activities.publicDetail(open.publicCode()).activity().registeredCount());
+    }
+
+    private Registration enroll(Activity activity, Registration entry) {
+        activities.register(activity.publicCode(), entry);
+        return entry;
+    }
+
     @Test void sameActivityVersionAcceptsExactlyOneEditAndDeliberateMerge() throws Exception {
         var initial = create();
         var a = edit(initial, "G328", 100, initial.version());
@@ -135,6 +161,9 @@ class OptimisticLockingIT {
         assertEquals(winner, read(initial.id()));
         assertTrue(("G328".equals(winner.location()) && winner.capacity() == 100)
                 || ("G324".equals(winner.location()) && winner.capacity() == 200));
+        // Even an explicit retry of a stale form must not overwrite the committed winner.
+        conflict(ACT, () -> activities.edit(initial.id(), a, List.of()));
+        assertEquals(winner, read(initial.id()));
         var latest = read(initial.id());
         var merged = activities.edit(initial.id(), edit(latest, "G328", 200, latest.version()), List.of()).activity();
         assertEquals("G328", merged.location());
